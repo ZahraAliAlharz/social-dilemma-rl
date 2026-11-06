@@ -1,0 +1,119 @@
+"""A simplified spatial commons-harvest gridworld.
+
+Apples regrow stochastically based on the local density of other apples, so
+harvesting a patch bare can drive it to local extinction with no way back.
+This is a lightweight reimplementation of the spatial "tragedy of the
+commons" dilemma used by Leibo et al. (2017, AAMAS) and Perolat et al.
+(2017) to study sequential social dilemmas: individually rational
+harvesting can destroy the shared resource that every agent depends on.
+"""
+from __future__ import annotations
+
+from typing import List, Tuple
+
+import numpy as np
+
+ACTIONS = ["up", "down", "left", "right", "stay"]
+_MOVES = {
+    0: (-1, 0),
+    1: (1, 0),
+    2: (0, -1),
+    3: (0, 1),
+    4: (0, 0),
+}
+
+
+class CommonsHarvestEnv:
+    """N agents move on a grid and harvest apples for individual reward.
+
+    An empty cell regrows an apple with a probability that increases with
+    the number of apples within ``regrowth_radius`` of it. A cell with no
+    apple neighbours essentially never regrows, so a fully-harvested
+    neighbourhood is a point of no return within an episode.
+    """
+
+    def __init__(
+        self,
+        height: int = 10,
+        width: int = 10,
+        n_agents: int = 4,
+        initial_apple_density: float = 0.3,
+        regrowth_radius: int = 2,
+        regrowth_rate: float = 0.05,
+        view_radius: int = 2,
+        episode_len: int = 300,
+        seed: int | None = None,
+    ):
+        self.height = height
+        self.width = width
+        self.n_agents = n_agents
+        self.initial_apple_density = initial_apple_density
+        self.regrowth_radius = regrowth_radius
+        self.regrowth_rate = regrowth_rate
+        self.view_radius = view_radius
+        self.episode_len = episode_len
+        self.n_actions = len(ACTIONS)
+        self.rng = np.random.default_rng(seed)
+        self.apples: np.ndarray | None = None
+        self.positions: List[Tuple[int, int]] = []
+        self._t = 0
+
+    def reset(self) -> List[tuple]:
+        self.apples = self.rng.random((self.height, self.width)) < self.initial_apple_density
+        n_cells = self.height * self.width
+        cells = self.rng.choice(n_cells, size=self.n_agents, replace=False)
+        self.positions = [(int(c // self.width), int(c % self.width)) for c in cells]
+        self._t = 0
+        return [self._obs(i) for i in range(self.n_agents)]
+
+    def _obs(self, agent_idx: int) -> tuple:
+        r, c = self.positions[agent_idx]
+        vr = self.view_radius
+        patch = np.zeros((2 * vr + 1, 2 * vr + 1), dtype=np.int8)
+        for dr in range(-vr, vr + 1):
+            for dc in range(-vr, vr + 1):
+                rr, cc = r + dr, c + dc
+                if 0 <= rr < self.height and 0 <= cc < self.width:
+                    patch[dr + vr, dc + vr] = 1 if self.apples[rr, cc] else 0
+        return tuple(int(x) for x in patch.flatten())
+
+    def _regrow(self) -> None:
+        assert self.apples is not None
+        new_apples = self.apples.copy()
+        empty_r, empty_c = np.where(~self.apples)
+        if len(empty_r) == 0:
+            return
+        rr = self.regrowth_radius
+        for r, c in zip(empty_r, empty_c):
+            r0, r1 = max(0, r - rr), min(self.height, r + rr + 1)
+            c0, c1 = max(0, c - rr), min(self.width, c + rr + 1)
+            neighbours = int(self.apples[r0:r1, c0:c1].sum())
+            if neighbours == 0:
+                continue
+            p = 1 - (1 - self.regrowth_rate) ** neighbours
+            if self.rng.random() < p:
+                new_apples[r, c] = True
+        self.apples = new_apples
+
+    def step(self, actions: List[int]):
+        if len(actions) != self.n_agents:
+            raise ValueError(f"Expected {self.n_agents} actions, got {len(actions)}.")
+        rewards = [0.0] * self.n_agents
+        new_positions = []
+        for i, a in enumerate(actions):
+            dr, dc = _MOVES[a]
+            r, c = self.positions[i]
+            nr = min(max(0, r + dr), self.height - 1)
+            nc = min(max(0, c + dc), self.width - 1)
+            new_positions.append((nr, nc))
+        self.positions = new_positions
+        for i, (r, c) in enumerate(self.positions):
+            if self.apples[r, c]:
+                self.apples[r, c] = False
+                rewards[i] = 1.0
+        self._regrow()
+        self._t += 1
+        done = self._t >= self.episode_len
+        obs = [self._obs(i) for i in range(self.n_agents)]
+        info = {"total_apples": int(self.apples.sum())}
+        return obs, rewards, done, info

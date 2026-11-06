@@ -1,0 +1,208 @@
+"""Training loops for both environments, plus a small CLI for a single run.
+
+These functions are the shared core used both by ad-hoc runs from the
+command line and by the sweep scripts in ``experiments/`` that generate the
+figures in the README.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+from typing import Any, Dict, List, Optional
+
+from .agents.inequity_aversion import InequityAversion
+from .agents.q_learning import QLearningAgent
+from .envs.commons_harvest import CommonsHarvestEnv
+from .envs.matrix_game import IteratedMatrixGameEnv
+from .metrics import cooperation_rate, gini
+
+
+def train_matrix_game(
+    game: str = "prisoners_dilemma",
+    n_episodes: int = 2000,
+    episode_len: int = 200,
+    history_len: int = 1,
+    seed: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Train two independent Q-learning agents on an iterated matrix game.
+
+    Returns per-episode cooperation rate and mean reward, so callers can
+    plot how (or whether) cooperation emerges over training.
+    """
+    env = IteratedMatrixGameEnv(game=game, history_len=history_len, episode_len=episode_len)
+    agents = [
+        QLearningAgent(n_actions=env.n_actions, epsilon_decay_steps=n_episodes * episode_len // 2, seed=seed),
+        QLearningAgent(n_actions=env.n_actions, epsilon_decay_steps=n_episodes * episode_len // 2, seed=None if seed is None else seed + 1),
+    ]
+
+    episode_cooperation: List[float] = []
+    episode_reward: List[float] = []
+
+    for _ in range(n_episodes):
+        obs0, obs1 = env.reset()
+        joint_actions = []
+        total_r = [0.0, 0.0]
+        done = False
+        while not done:
+            a0 = agents[0].act(obs0)
+            a1 = agents[1].act(obs1)
+            (next_obs0, next_obs1), (r0, r1), done, _info = env.step(a0, a1)
+            agents[0].update(obs0, a0, r0, next_obs0, done)
+            agents[1].update(obs1, a1, r1, next_obs1, done)
+            joint_actions.append((a0, a1))
+            total_r[0] += r0
+            total_r[1] += r1
+            obs0, obs1 = next_obs0, next_obs1
+        episode_cooperation.append(cooperation_rate(joint_actions))
+        episode_reward.append(sum(total_r) / 2)
+
+    return {
+        "game": game,
+        "episode_cooperation": episode_cooperation,
+        "episode_reward": episode_reward,
+    }
+
+
+def train_commons_harvest(
+    n_episodes: int = 300,
+    n_agents: int = 4,
+    height: int = 10,
+    width: int = 10,
+    initial_apple_density: float = 0.3,
+    regrowth_radius: int = 1,
+    episode_len: int = 300,
+    regrowth_rate: float = 0.05,
+    use_inequity_aversion: bool = False,
+    inequity_alpha: float = 5.0,
+    inequity_beta: float = 0.05,
+    seed: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Train N independent Q-learning agents in the commons-harvest gridworld.
+
+    Returns per-episode total harvest (efficiency), end-of-episode apple
+    count (sustainability), and the Gini coefficient of each agent's take
+    (equality). If ``use_inequity_aversion`` is set, each agent's *training*
+    reward is reshaped per Hughes et al. (2018); the logged harvest totals
+    are always the raw, unshaped reward so efficiency/sustainability stay
+    comparable across settings.
+    """
+    env = CommonsHarvestEnv(
+        height=height,
+        width=width,
+        n_agents=n_agents,
+        initial_apple_density=initial_apple_density,
+        regrowth_radius=regrowth_radius,
+        regrowth_rate=regrowth_rate,
+        episode_len=episode_len,
+        seed=seed,
+    )
+    agents = [
+        QLearningAgent(
+            n_actions=env.n_actions,
+            epsilon_decay_steps=n_episodes * episode_len // 2,
+            seed=None if seed is None else seed + i,
+        )
+        for i in range(n_agents)
+    ]
+    shaper = InequityAversion(n_agents, alpha=inequity_alpha, beta=inequity_beta) if use_inequity_aversion else None
+
+    episode_total_harvest: List[float] = []
+    episode_final_apples: List[int] = []
+    episode_gini: List[float] = []
+
+    for _ in range(n_episodes):
+        obs = env.reset()
+        if shaper is not None:
+            shaper.reset()
+        per_agent_harvest = [0.0] * n_agents
+        done = False
+        final_apples = 0
+        while not done:
+            actions = [agents[i].act(obs[i]) for i in range(n_agents)]
+            next_obs, rewards, done, info = env.step(actions)
+            train_rewards = shaper.shape(rewards) if shaper is not None else rewards
+            for i in range(n_agents):
+                agents[i].update(obs[i], actions[i], train_rewards[i], next_obs[i], done)
+                per_agent_harvest[i] += rewards[i]
+            obs = next_obs
+            final_apples = info["total_apples"]
+        episode_total_harvest.append(sum(per_agent_harvest))
+        episode_final_apples.append(final_apples)
+        episode_gini.append(gini(per_agent_harvest))
+
+    return {
+        "n_agents": n_agents,
+        "regrowth_rate": regrowth_rate,
+        "use_inequity_aversion": use_inequity_aversion,
+        "episode_total_harvest": episode_total_harvest,
+        "episode_final_apples": episode_final_apples,
+        "episode_gini": episode_gini,
+    }
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Train independent Q-learning agents in a social dilemma.")
+    sub = parser.add_subparsers(dest="env", required=True)
+
+    mg = sub.add_parser("matrix-game", help="Iterated Prisoner's Dilemma / Stag Hunt / Chicken.")
+    mg.add_argument("--game", default="prisoners_dilemma", choices=["prisoners_dilemma", "stag_hunt", "chicken"])
+    mg.add_argument("--episodes", type=int, default=2000)
+    mg.add_argument("--episode-len", type=int, default=200)
+    mg.add_argument("--history-len", type=int, default=1)
+    mg.add_argument("--seed", type=int, default=0)
+    mg.add_argument("--out", default=None, help="Optional path to write results as JSON.")
+
+    ch = sub.add_parser("commons-harvest", help="Spatial commons-harvest gridworld.")
+    ch.add_argument("--n-agents", type=int, default=4)
+    ch.add_argument("--height", type=int, default=10)
+    ch.add_argument("--width", type=int, default=10)
+    ch.add_argument("--initial-apple-density", type=float, default=0.3)
+    ch.add_argument("--regrowth-radius", type=int, default=1)
+    ch.add_argument("--episodes", type=int, default=300)
+    ch.add_argument("--episode-len", type=int, default=300)
+    ch.add_argument("--regrowth-rate", type=float, default=0.05)
+    ch.add_argument("--inequity-aversion", action="store_true")
+    ch.add_argument("--seed", type=int, default=0)
+    ch.add_argument("--out", default=None, help="Optional path to write results as JSON.")
+
+    return parser
+
+
+def main() -> None:
+    parser = _build_parser()
+    args = parser.parse_args()
+
+    if args.env == "matrix-game":
+        results = train_matrix_game(
+            game=args.game,
+            n_episodes=args.episodes,
+            episode_len=args.episode_len,
+            history_len=args.history_len,
+            seed=args.seed,
+        )
+        last_100 = results["episode_cooperation"][-100:]
+        print(f"[{args.game}] mean cooperation rate, last 100 episodes: {sum(last_100) / len(last_100):.3f}")
+    else:
+        results = train_commons_harvest(
+            n_agents=args.n_agents,
+            height=args.height,
+            width=args.width,
+            initial_apple_density=args.initial_apple_density,
+            regrowth_radius=args.regrowth_radius,
+            n_episodes=args.episodes,
+            episode_len=args.episode_len,
+            regrowth_rate=args.regrowth_rate,
+            use_inequity_aversion=args.inequity_aversion,
+            seed=args.seed,
+        )
+        last_20 = results["episode_final_apples"][-20:]
+        print(f"[commons-harvest] mean final apple count, last 20 episodes: {sum(last_20) / len(last_20):.1f}")
+
+    if args.out:
+        with open(args.out, "w", encoding="utf-8") as f:
+            json.dump(results, f)
+        print(f"Wrote results to {args.out}")
+
+
+if __name__ == "__main__":
+    main()
