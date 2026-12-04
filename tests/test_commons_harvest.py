@@ -44,3 +44,32 @@ def test_agents_stay_within_bounds():
     env.positions = [(0, 0)]
     env.step([0])  # move "up" from the top-left corner
     assert env.positions[0] == (0, 0)
+
+
+def test_agent_visibility_off_by_default_leaves_obs_unchanged():
+    env = CommonsHarvestEnv(height=6, width=6, n_agents=3, view_radius=1, seed=0)
+    obs = env.reset()
+    assert len(obs[0]) == 3 * 3
+
+
+def test_agent_visibility_appends_coarse_bucket_to_obs():
+    env = CommonsHarvestEnv(height=6, width=6, n_agents=3, view_radius=1, agent_visibility=True, seed=0)
+    obs = env.reset()
+    for o in obs:
+        assert len(o) == 3 * 3 + 1
+        assert o[-1] in (0, 1, 2)
+
+
+def test_agent_visibility_bucket_counts_only_nearby_agents():
+    env = CommonsHarvestEnv(height=10, width=10, n_agents=4, view_radius=1, agent_visibility=True, seed=0)
+    env.reset()
+    env.positions = [(5, 5), (5, 6), (0, 0), (9, 9)]
+    assert env._nearby_agent_bucket(0) == 1  # only (5, 6) is within radius 1
+    assert env._nearby_agent_bucket(2) == 0  # (0, 0) has no one else nearby
+
+
+def test_agent_visibility_bucket_saturates_at_two():
+    env = CommonsHarvestEnv(height=10, width=10, n_agents=4, view_radius=2, agent_visibility=True, seed=0)
+    env.reset()
+    env.positions = [(5, 5), (5, 6), (5, 4), (6, 5)]
+    assert env._nearby_agent_bucket(0) == 2  # 3 other agents all within radius 2, bucket saturates at "2+"

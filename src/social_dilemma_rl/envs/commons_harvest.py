@@ -42,6 +42,7 @@ class CommonsHarvestEnv:
         regrowth_rate: float = 0.05,
         view_radius: int = 2,
         episode_len: int = 300,
+        agent_visibility: bool = False,
         seed: int | None = None,
     ):
         self.height = height
@@ -52,6 +53,7 @@ class CommonsHarvestEnv:
         self.regrowth_rate = regrowth_rate
         self.view_radius = view_radius
         self.episode_len = episode_len
+        self.agent_visibility = agent_visibility
         self.n_actions = len(ACTIONS)
         self.rng = np.random.default_rng(seed)
         self.apples: np.ndarray | None = None
@@ -75,7 +77,25 @@ class CommonsHarvestEnv:
                 rr, cc = r + dr, c + dc
                 if 0 <= rr < self.height and 0 <= cc < self.width:
                     patch[dr + vr, dc + vr] = 1 if self.apples[rr, cc] else 0
-        return tuple(int(x) for x in patch.flatten())
+        obs = tuple(int(x) for x in patch.flatten())
+        if self.agent_visibility:
+            obs = obs + (self._nearby_agent_bucket(agent_idx),)
+        return obs
+
+    def _nearby_agent_bucket(self, agent_idx: int) -> int:
+        """Coarse count of other agents within view_radius: 0, 1, or 2 (meaning "2+").
+
+        Deliberately coarse (3 buckets, not an exact count or positions) so the
+        state space grows by a constant factor rather than scaling with
+        n_agents -- see "What I'd do next" in the README for the reasoning.
+        """
+        r, c = self.positions[agent_idx]
+        vr = self.view_radius
+        count = 0
+        for j, (rr, cc) in enumerate(self.positions):
+            if j != agent_idx and abs(rr - r) <= vr and abs(cc - c) <= vr:
+                count += 1
+        return min(count, 2)
 
     def _regrow(self) -> None:
         assert self.apples is not None

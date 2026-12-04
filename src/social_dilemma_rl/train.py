@@ -75,16 +75,20 @@ def train_commons_harvest(
     use_inequity_aversion: bool = False,
     inequity_alpha: float = 5.0,
     inequity_beta: float = 0.05,
+    agent_visibility: bool = False,
     seed: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Train N independent Q-learning agents in the commons-harvest gridworld.
 
     Returns per-episode total harvest (efficiency), end-of-episode apple
-    count (sustainability), and the Gini coefficient of each agent's take
-    (equality). If ``use_inequity_aversion`` is set, each agent's *training*
-    reward is reshaped per Hughes et al. (2018); the logged harvest totals
-    are always the raw, unshaped reward so efficiency/sustainability stay
-    comparable across settings.
+    count (sustainability), steps-to-collapse (first within-episode step at
+    which the grid goes fully bare, or episode_len if it never does), and
+    the Gini coefficient of each agent's take (equality). If
+    ``use_inequity_aversion`` is set, each agent's *training* reward is
+    reshaped per Hughes et al. (2018); the logged harvest totals are always
+    the raw, unshaped reward so efficiency/sustainability stay comparable
+    across settings. If ``agent_visibility`` is set, each agent's
+    observation gains a coarse (0/1/2+) count of nearby agents.
     """
     env = CommonsHarvestEnv(
         height=height,
@@ -94,6 +98,7 @@ def train_commons_harvest(
         regrowth_radius=regrowth_radius,
         regrowth_rate=regrowth_rate,
         episode_len=episode_len,
+        agent_visibility=agent_visibility,
         seed=seed,
     )
     agents = [
@@ -109,6 +114,7 @@ def train_commons_harvest(
     episode_total_harvest: List[float] = []
     episode_final_apples: List[int] = []
     episode_gini: List[float] = []
+    episode_steps_to_collapse: List[int] = []
 
     for _ in range(n_episodes):
         obs = env.reset()
@@ -117,9 +123,14 @@ def train_commons_harvest(
         per_agent_harvest = [0.0] * n_agents
         done = False
         final_apples = 0
+        step = 0
+        collapse_step: Optional[int] = None
         while not done:
             actions = [agents[i].act(obs[i]) for i in range(n_agents)]
             next_obs, rewards, done, info = env.step(actions)
+            step += 1
+            if collapse_step is None and info["total_apples"] == 0:
+                collapse_step = step
             train_rewards = shaper.shape(rewards) if shaper is not None else rewards
             for i in range(n_agents):
                 agents[i].update(obs[i], actions[i], train_rewards[i], next_obs[i], done)
@@ -129,14 +140,17 @@ def train_commons_harvest(
         episode_total_harvest.append(sum(per_agent_harvest))
         episode_final_apples.append(final_apples)
         episode_gini.append(gini(per_agent_harvest))
+        episode_steps_to_collapse.append(collapse_step if collapse_step is not None else episode_len)
 
     return {
         "n_agents": n_agents,
         "regrowth_rate": regrowth_rate,
         "use_inequity_aversion": use_inequity_aversion,
+        "agent_visibility": agent_visibility,
         "episode_total_harvest": episode_total_harvest,
         "episode_final_apples": episode_final_apples,
         "episode_gini": episode_gini,
+        "episode_steps_to_collapse": episode_steps_to_collapse,
     }
 
 
@@ -162,6 +176,7 @@ def _build_parser() -> argparse.ArgumentParser:
     ch.add_argument("--episode-len", type=int, default=300)
     ch.add_argument("--regrowth-rate", type=float, default=0.05)
     ch.add_argument("--inequity-aversion", action="store_true")
+    ch.add_argument("--agent-visibility", action="store_true")
     ch.add_argument("--seed", type=int, default=0)
     ch.add_argument("--out", default=None, help="Optional path to write results as JSON.")
 
@@ -193,6 +208,7 @@ def main() -> None:
             episode_len=args.episode_len,
             regrowth_rate=args.regrowth_rate,
             use_inequity_aversion=args.inequity_aversion,
+            agent_visibility=args.agent_visibility,
             seed=args.seed,
         )
         last_20 = results["episode_final_apples"][-20:]
