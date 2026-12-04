@@ -181,12 +181,49 @@ So the original hypothesis was half right and half wrong. Agents *do* use
 the new observation — the large baseline improvement proves the signal is
 behaviourally useful, not inert. But the inequity-aversion penalty isn't
 failing merely for lack of something to act on: giving it that lever
-didn't rescue it. The more likely explanation now is that the shaped
-reward itself destabilizes early exploration regardless of observability
-— envy/guilt penalties computed from a reward trace that hasn't converged
-yet push agents toward over-harvesting before they've learned anything
-useful to condition on the visibility signal with. That's a different,
-narrower hypothesis than (3)'s, and it isn't tested here.
+didn't rescue it. A hypothesis consistent with this, not yet tested, is
+that the shaped reward destabilizes early exploration regardless of
+observability — envy/guilt penalties computed from a reward trace that
+hasn't converged yet could push agents toward over-harvesting before
+they've learned anything useful to condition on the visibility signal
+with.
+
+**Before trusting that, I checked whether it was a bug.** Every
+inequity-aversion setting landing at *exactly* 0.00, in both the blind and
+visible conditions, at every alpha tested including the weakest (0.1), is
+the kind of pattern a reward-scale or implementation bug produces just as
+easily as a real effect — so this got three checks before being reported
+as a finding:
+
+1. **Continuity.** Running the shaped code path with alpha=beta=0 against
+   the unshaped baseline, same seed, reproduces it exactly, episode for
+   episode (now a regression test,
+   `test_zero_alpha_beta_training_matches_unshaped_baseline`). A manual
+   sweep from alpha=0 to 0.1 showed a smooth transition — final-apples IQM
+   stays in the 2-3 range (same ballpark as the unshaped baseline) through
+   alpha=0.005, then drops to ~0 by alpha=0.02 and stays there. That's a
+   steep slope, not a discontinuous jump at the shaped/unshaped boundary,
+   which rules out a code-path bug as the explanation.
+2. **Unit tests against hand-computed examples.** `InequityAversion.shape()`
+   now has 4 tests (`tests/test_inequity_aversion.py`) checking the envy
+   term, the guilt term, the alpha=beta=0 identity, and the 1/n_others
+   division, each against a worked-by-hand expected output. All pass —
+   the arithmetic is doing what Hughes et al.'s formula says.
+3. **Reward scale.** At alpha=0.1 (the weakest setting tested), the actual
+   per-agent-step penalty measured during training averages ≈0.001 and
+   peaks ≈0.005 — tiny next to the +1 reward for an apple. The penalty is
+   *not* overwhelming the raw reward signal at any single step. What
+   apparently matters is that it's a small, systematic, persistent bias
+   rather than a large one-off: TD backups (gamma=0.95) propagate it
+   through the whole trajectory, and on top of an equilibrium that's
+   already fragile at this regrowth rate (Result 2 puts 0.01 well inside
+   the collapse-prone regime even with no shaping at all), that's
+   apparently enough to tip it.
+
+None of this proves the "destabilizes early exploration" explanation —
+that would need the delayed-penalty experiment in "What I'd do next" — but
+it rules out the obvious alternative (a bug), so the result stands as
+reported above rather than as an artifact.
 
 Max Q-table size stayed in the low thousands per setting (2,330–5,635)
 against a nominal patch space of ~3.4×10⁷ (visible: ~1.0×10⁸, the 3-way
