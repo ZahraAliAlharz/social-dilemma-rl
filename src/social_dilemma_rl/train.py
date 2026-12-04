@@ -151,6 +151,7 @@ def train_commons_harvest(
         "episode_final_apples": episode_final_apples,
         "episode_gini": episode_gini,
         "episode_steps_to_collapse": episode_steps_to_collapse,
+        "q_table_sizes": [len(agent.q) for agent in agents],
     }
 
 

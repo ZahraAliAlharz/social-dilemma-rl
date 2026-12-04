@@ -144,6 +144,56 @@ collapse it is meant to prevent. This is a concrete, falsifiable hypothesis
 for why the result differs, not a shrug — and a natural next step (see
 below) rather than a loose end.
 
+### 4. Agent visibility fixes the baseline, not the inequity-aversion rescue — the prediction above was wrong
+
+The hypothesis in (3) made a specific, pre-registered prediction (see
+[`results/predictions/agent_visibility_prediction.md`](results/predictions/agent_visibility_prediction.md),
+committed before this experiment was built or run): giving each agent a
+coarse observation of how many other agents are nearby (bucketed 0 / 1 /
+2+, added to the egocentric apple patch) would narrow or reverse the gap
+between the unshaped baseline and inequity aversion, because agents would
+finally have something in the observation to condition on. Same grid,
+same regrowth rate, same four reward settings as (3), 10 seeds each
+(not 4), IQM with bootstrap 95% CIs:
+
+![Agent visibility sweep](results/agent_visibility_sweep.png)
+
+| Setting | Final apples IQM, blind (3) | Final apples IQM, agent-visible |
+|---|---|---|
+| No shaping (baseline) | 3.20 [2.05, 4.63] | **12.78 [11.34, 13.89]** |
+| Inequity aversion, alpha=0.1 | 0.00 | 0.00 [0.00, 0.00] |
+| Inequity aversion, alpha=1.0 | 0.00 | 0.00 [0.00, 0.11] |
+| Inequity aversion, alpha=5.0 | 0.00 | 0.00 [0.00, 0.35] |
+
+The prediction failed. Visibility did not close the gap between baseline
+and inequity aversion — it **widened** it. Every inequity-aversion setting
+still collapses the grid almost completely (IQM at or within noise of
+zero, same as before), while the *unshaped baseline* jumps roughly 4x,
+from 3.20 to 12.78 final apples, once agents can see how many neighbours
+are nearby. Steps-to-collapse (the secondary, also pre-registered metric)
+tells the same story: the blind baseline already survived to a mean of
+106 of 200 steps before going fully bare; the visible baseline survives
+to 171 of 200 — agents are evidently using the new signal to avoid
+crowding into the same patch. The shaped settings move only slightly
+(30–37 steps blind to 42–48 visible) — later, but still a near-total wipe.
+
+So the original hypothesis was half right and half wrong. Agents *do* use
+the new observation — the large baseline improvement proves the signal is
+behaviourally useful, not inert. But the inequity-aversion penalty isn't
+failing merely for lack of something to act on: giving it that lever
+didn't rescue it. The more likely explanation now is that the shaped
+reward itself destabilizes early exploration regardless of observability
+— envy/guilt penalties computed from a reward trace that hasn't converged
+yet push agents toward over-harvesting before they've learned anything
+useful to condition on the visibility signal with. That's a different,
+narrower hypothesis than (3)'s, and it isn't tested here.
+
+Max Q-table size stayed in the low thousands per setting (2,330–5,635)
+against a nominal patch space of ~3.4×10⁷ (visible: ~1.0×10⁸, the 3-way
+bucket's factor) — the grid is small enough that only a tiny fraction of
+the nominal space is ever reached, and training converged normally with
+the larger observation in every setting tested.
+
 ## Repository layout
 
 ```
@@ -157,6 +207,8 @@ src/social_dilemma_rl/
 experiments/
   sweep_matrix_game.py        # generates results/matrix_game_cooperation.*
   sweep_commons_harvest.py    # generates results/commons_harvest_*.*
+  sweep_agent_visibility.py   # generates results/agent_visibility_sweep.*
+results/predictions/           # pre-registered predictions, committed before the run
 tests/                        # pytest suite for envs, agents, metrics
 ```
 
@@ -170,14 +222,16 @@ python -m social_dilemma_rl.train commons-harvest --n-agents 8 --height 8 --widt
 # Full sweeps that regenerate the figures above
 python experiments/sweep_matrix_game.py
 python experiments/sweep_commons_harvest.py
+python experiments/sweep_agent_visibility.py
 ```
 
 ## What I'd do next
 
-- Add other agents' positions to the commons-harvest observation (even a
-  coarse local count) so the inequity-aversion penalty has a behaviour to
-  attach to, and re-run the comparison in (3) to see whether that alone
-  reverses the effect.
+- Test whether the inequity-aversion penalty is destabilizing early
+  exploration itself, independent of observability: run alpha=0.1 with
+  agent visibility but delay the penalty until the reward trace has had
+  time to settle, and see whether that (rather than visibility alone)
+  is what's needed to avoid full collapse.
 - Replace tabular Q-learning with a small neural Q-network so the grid can
   scale past what a hashable 5×5 egocentric view can represent.
 - Add a punishment/"zap" action, as in the original Sequential Social
