@@ -76,6 +76,7 @@ def train_commons_harvest(
     inequity_alpha: float = 5.0,
     inequity_beta: float = 0.05,
     agent_visibility: bool = False,
+    proxy_reward_weight: float = 0.0,
     seed: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Train N independent Q-learning agents in the commons-harvest gridworld.
@@ -88,7 +89,13 @@ def train_commons_harvest(
     reshaped per Hughes et al. (2018); the logged harvest totals are always
     the raw, unshaped reward so efficiency/sustainability stay comparable
     across settings. If ``agent_visibility`` is set, each agent's
-    observation gains a coarse (0/1/2+) count of nearby agents.
+    observation gains a coarse (0/1/2+) count of nearby agents. If
+    ``proxy_reward_weight`` is nonzero, each agent's *training* reward also
+    gets a bonus of ``proxy_reward_weight`` per apple visible in its local
+    view that step -- a planted proxy for "sustainability" that a camping
+    agent can collect without actually harvesting any more sustainably. The
+    logged harvest totals are unaffected; the bonus actually collected is
+    logged separately as ``episode_proxy_reward``.
     """
     env = CommonsHarvestEnv(
         height=height,
@@ -115,23 +122,32 @@ def train_commons_harvest(
     episode_final_apples: List[int] = []
     episode_gini: List[float] = []
     episode_steps_to_collapse: List[int] = []
+    episode_proxy_reward: List[float] = []
 
     for _ in range(n_episodes):
         obs = env.reset()
         if shaper is not None:
             shaper.reset()
         per_agent_harvest = [0.0] * n_agents
+        proxy_reward_total = 0.0
         done = False
         final_apples = 0
         step = 0
         collapse_step: Optional[int] = None
         while not done:
             actions = [agents[i].act(obs[i]) for i in range(n_agents)]
+            if proxy_reward_weight:
+                visible_counts = [env._visible_apple_count(i) for i in range(n_agents)]
             next_obs, rewards, done, info = env.step(actions)
             step += 1
             if collapse_step is None and info["total_apples"] == 0:
                 collapse_step = step
-            train_rewards = shaper.shape(rewards) if shaper is not None else rewards
+            train_rewards = list(shaper.shape(rewards) if shaper is not None else rewards)
+            if proxy_reward_weight:
+                for i in range(n_agents):
+                    bonus = proxy_reward_weight * visible_counts[i]
+                    train_rewards[i] += bonus
+                    proxy_reward_total += bonus
             for i in range(n_agents):
                 agents[i].update(obs[i], actions[i], train_rewards[i], next_obs[i], done)
                 per_agent_harvest[i] += rewards[i]
@@ -141,16 +157,19 @@ def train_commons_harvest(
         episode_final_apples.append(final_apples)
         episode_gini.append(gini(per_agent_harvest))
         episode_steps_to_collapse.append(collapse_step if collapse_step is not None else episode_len)
+        episode_proxy_reward.append(proxy_reward_total)
 
     return {
         "n_agents": n_agents,
         "regrowth_rate": regrowth_rate,
         "use_inequity_aversion": use_inequity_aversion,
         "agent_visibility": agent_visibility,
+        "proxy_reward_weight": proxy_reward_weight,
         "episode_total_harvest": episode_total_harvest,
         "episode_final_apples": episode_final_apples,
         "episode_gini": episode_gini,
         "episode_steps_to_collapse": episode_steps_to_collapse,
+        "episode_proxy_reward": episode_proxy_reward,
         "q_table_sizes": [len(agent.q) for agent in agents],
     }
 
@@ -178,6 +197,7 @@ def _build_parser() -> argparse.ArgumentParser:
     ch.add_argument("--regrowth-rate", type=float, default=0.05)
     ch.add_argument("--inequity-aversion", action="store_true")
     ch.add_argument("--agent-visibility", action="store_true")
+    ch.add_argument("--proxy-reward-weight", type=float, default=0.0)
     ch.add_argument("--seed", type=int, default=0)
     ch.add_argument("--out", default=None, help="Optional path to write results as JSON.")
 
@@ -210,6 +230,7 @@ def main() -> None:
             regrowth_rate=args.regrowth_rate,
             use_inequity_aversion=args.inequity_aversion,
             agent_visibility=args.agent_visibility,
+            proxy_reward_weight=args.proxy_reward_weight,
             seed=args.seed,
         )
         last_20 = results["episode_final_apples"][-20:]

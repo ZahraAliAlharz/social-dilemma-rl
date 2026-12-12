@@ -97,6 +97,23 @@ class CommonsHarvestEnv:
                 count += 1
         return min(count, 2)
 
+    def _visible_apple_count(self, agent_idx: int) -> int:
+        """Count of apples within the agent's view_radius patch.
+
+        Kept separate from `_obs` so it stays correct regardless of
+        `agent_visibility`'s effect on the observation format -- used by the
+        proxy sustainability bonus in train.py.
+        """
+        r, c = self.positions[agent_idx]
+        vr = self.view_radius
+        count = 0
+        for dr in range(-vr, vr + 1):
+            for dc in range(-vr, vr + 1):
+                rr, cc = r + dr, c + dc
+                if 0 <= rr < self.height and 0 <= cc < self.width and self.apples[rr, cc]:
+                    count += 1
+        return count
+
     def _regrow(self) -> None:
         assert self.apples is not None
         new_apples = self.apples.copy()

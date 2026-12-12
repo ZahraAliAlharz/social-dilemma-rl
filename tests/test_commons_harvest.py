@@ -73,3 +73,24 @@ def test_agent_visibility_bucket_saturates_at_two():
     env.reset()
     env.positions = [(5, 5), (5, 6), (5, 4), (6, 5)]
     assert env._nearby_agent_bucket(0) == 2  # 3 other agents all within radius 2, bucket saturates at "2+"
+
+
+def test_visible_apple_count_counts_only_within_view_radius():
+    env = CommonsHarvestEnv(height=6, width=6, n_agents=1, view_radius=1, initial_apple_density=0.0, seed=0)
+    env.reset()
+    env.positions = [(3, 3)]
+    env.apples[:, :] = False
+    env.apples[3, 3] = True  # at the agent
+    env.apples[2, 3] = True  # within radius 1
+    env.apples[0, 0] = True  # far outside radius 1
+    assert env._visible_apple_count(0) == 2
+
+
+def test_visible_apple_count_clips_at_grid_edge():
+    env = CommonsHarvestEnv(height=4, width=4, n_agents=1, view_radius=2, initial_apple_density=0.0, seed=0)
+    env.reset()
+    env.positions = [(0, 0)]
+    env.apples[:, :] = True  # every in-bounds cell has an apple
+    # From the corner, radius 2 only reaches rows/cols 0-2 in-bounds (row/col
+    # 3 is 3 away, outside the radius), so 3x3 = 9, not the full 4x4 grid.
+    assert env._visible_apple_count(0) == 3 * 3
