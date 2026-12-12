@@ -303,15 +303,19 @@ single step (`test_camping_steps_counts_sightings_without_harvest`). The "no
 bonus" row above also reproduces Result 4's agent-visible baseline number
 (12.78) exactly, confirming no regression was introduced.
 
-**One sentence for an SOP:** Rewarding agents for keeping apples visible
-nearby produced only a small, saturating shift in behaviour (camping rate
-0.89 to at most 0.91, exposure flattening out well before the reward term
-itself, which scales by construction) that did not trade off against the
-true objective — harvest and final apple count moved with it rather than
-against it — so, at the weights tested, this particular proxy wasn't
-exploited the way the pre-registered prediction expected; a second opinion
-caught an analysis error (mistaking the bonus formula's own arithmetic for
-behavioural evidence) before that wrong conclusion was reported as a finding.
+Two caveats on the measurements above, raised in review and worth stating
+plainly rather than leaving implicit: the camping-rate metric is weak — it
+sits around 0.89 even with *no* bonus at all, purely because a view radius
+of 2 puts most visible apples out of reach in a single step, so it barely
+distinguishes strategies and a tighter definition (e.g. steps spent directly
+beside an apple without harvesting it) would do better next time. And this
+result is scoped to one environment, one proxy design, and tabular agents
+at the four weights tested — it doesn't generalize beyond that.
+
+**One sentence for an SOP:** I planted a proxy reward for keeping apples in
+view and pre-registered that agents would game it. They didn't: harvest
+rose, and the proxy stayed aligned with the true objective at every weight
+I tested.
 
 ## Repository layout
 
