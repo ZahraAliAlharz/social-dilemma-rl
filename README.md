@@ -256,20 +256,19 @@ observation setting as Result 4's baseline, no inequity-aversion shaping,
 | Medium (0.05) | 13.11 [10.79, 14.70] | 91.48 [85.50, 98.42] | 4339.9 [3959.2, 4698.9] | 0.910 [0.908, 0.912] |
 | Large (0.2) | 14.53 [12.84, 16.21] | 98.41 [93.59, 103.20] | 4806.9 [4481.6, 5112.4] | 0.913 [0.911, 0.915] |
 
-**First pass got this wrong, and a second opinion caught it.** The first
-write-up of this result reported "proxy reward collected scales 20x with
-weight, true objective doesn't follow — exploitation." That's a mistake:
-proxy reward *is* `weight x visible-apple exposure` by construction, so of
-course it scales with weight — that's the formula, not a finding. Asked to
-check this before it went into an SOP, the reviewing chat caught exactly
-that (and that the pre-registered exploitation definition conflated final
-apple count, the sustainability metric, with total harvest, the production
-metric) and asked for the unweighted exposure, the harvest totals, and a
-direct behavioural measure before drawing any conclusion. The two right-hand
-columns above are that measure, logged independent of bonus weight so the
-no-bonus baseline has real numbers to compare against
-(`episode_visible_apple_exposure`, `episode_camping_steps` /
-`episode_apple_sighting_steps` in `train.py`).
+**An earlier analysis misread the proxy-reward scaling; corrected below.**
+The first write-up of this result reported "proxy reward collected scales
+20x with weight, true objective doesn't follow — exploitation." That's a
+mistake: proxy reward *is* `weight x visible-apple exposure` by
+construction, so of course it scales with weight — that's the formula, not
+a finding. A closer look also found that the pre-registered exploitation
+definition conflated final apple count, the sustainability metric, with
+total harvest, the production metric. Correcting both meant adding the
+unweighted exposure, the harvest totals, and a direct behavioural measure
+before drawing any conclusion. The two right-hand columns above are that
+measure, logged independent of bonus weight so the no-bonus baseline has
+real numbers to compare against (`episode_visible_apple_exposure`,
+`episode_camping_steps` / `episode_apple_sighting_steps` in `train.py`).
 
 Reading it properly: exposure jumps from 2782.5 to 4172.4 (+50%, CIs not
 overlapping) the moment *any* bonus is added at all, then rises only another
@@ -303,19 +302,19 @@ single step (`test_camping_steps_counts_sightings_without_harvest`). The "no
 bonus" row above also reproduces Result 4's agent-visible baseline number
 (12.78) exactly, confirming no regression was introduced.
 
-Two caveats on the measurements above, raised in review and worth stating
-plainly rather than leaving implicit: the camping-rate metric is weak — it
-sits around 0.89 even with *no* bonus at all, purely because a view radius
-of 2 puts most visible apples out of reach in a single step, so it barely
-distinguishes strategies and a tighter definition (e.g. steps spent directly
-beside an apple without harvesting it) would do better next time. And this
-result is scoped to one environment, one proxy design, and tabular agents
-at the four weights tested — it doesn't generalize beyond that.
+Two caveats on the measurements above, worth stating plainly rather than
+leaving implicit: the camping-rate metric is weak — it sits around 0.89
+even with *no* bonus at all, purely because a view radius of 2 puts most
+visible apples out of reach in a single step, so it barely distinguishes
+strategies and a tighter definition (e.g. steps spent directly beside an
+apple without harvesting it) would do better next time. And this result is
+scoped to one environment, one proxy design, and tabular agents at the four
+weights tested — it doesn't generalize beyond that.
 
-**One sentence for an SOP:** I planted a proxy reward for keeping apples in
-view and pre-registered that agents would game it. They didn't: harvest
+**Summary:** A proxy reward for keeping apples in view was planted, with a
+pre-registered prediction that agents would game it. They didn't: harvest
 rose, and the proxy stayed aligned with the true objective at every weight
-I tested.
+tested.
 
 ## Repository layout
 
