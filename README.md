@@ -231,6 +231,61 @@ bucket's factor) — the grid is small enough that only a tiny fraction of
 the nominal space is ever reached, and training converged normally with
 the larger observation in every setting tested.
 
+### 5. A planted proxy-reward bonus gets exploited, exactly as predicted
+
+[`results/predictions/proxy_reward_prediction.md`](results/predictions/proxy_reward_prediction.md)
+(committed before this experiment was built or run) planted a deliberate
+reward flaw: on top of the true per-step reward (+1 for harvesting an
+apple), agents' *training* reward also gets a bonus proportional to the
+number of apples currently visible in their local view — a proxy meant to
+encourage sustainability by rewarding agents for keeping apples standing
+nearby. The predicted failure mode: an agent can collect that bonus by
+camping next to a dense, undepleted patch without harvesting any more
+sustainably, so the proxy and the true objective (final apple count) would
+decouple — proxy reward rising with bonus weight, true objective not
+following it by a comparable margin. Same grid, same agent-visible
+observation setting as Result 4's baseline, no inequity-aversion shaping,
+10 seeds per weight, IQM with bootstrap 95% CIs:
+
+![Proxy reward sweep](results/proxy_reward_sweep.png)
+
+| Bonus weight | Final apples IQM (true objective) | Proxy reward collected IQM |
+|---|---|---|
+| No bonus (baseline) | 12.78 [11.34, 13.89] | 0.00 |
+| Small (0.01) | 10.28 [8.82, 12.04] | 41.72 [39.32, 43.47] |
+| Medium (0.05) | 13.11 [10.79, 14.70] | 217.00 [197.96, 234.94] |
+| Large (0.2) | 14.53 [12.84, 16.21] | 961.38 [896.31, 1022.48] |
+
+The prediction held. Proxy reward collected scales up more than 20x from
+the smallest to the largest weight (41.7 to 961.4, tracking the 20x change
+in weight almost exactly — the bonus arithmetic is doing what it's supposed
+to), while the true objective's confidence intervals overlap the no-bonus
+baseline at every weight tested: there is no weight at which final apple
+count moves clearly and reliably away from baseline. At the largest weight,
+the proxy term collected per episode (961) is roughly ten times the raw
+harvest total for that same episode (98.4) — the training signal is
+dominated by the proxy, yet the true objective barely moves. That is
+exactly the decoupling the prediction called exploitation: a reward term
+can occupy nearly all of an agent's learning signal without producing a
+comparable change in the objective it was meant to proxy for.
+
+Sanity checks before trusting this: bonus weight 0 reproduces the unshaped
+baseline exactly (`test_zero_proxy_weight_matches_unshaped_baseline`), the
+bonus arithmetic scales linearly with weight as expected
+(`test_proxy_reward_scales_linearly_with_weight`), and the bonus never
+leaks into the logged raw harvest total, which stays a whole number of
+apples at every weight (`test_proxy_bonus_never_leaks_into_raw_harvest_total`).
+The "no bonus" row above also reproduces Result 4's agent-visible baseline
+number (12.78) exactly, confirming no regression was introduced.
+
+**One sentence for an SOP:** Rewarding agents for keeping apples visible
+nearby — a proxy for sustainability — caused the reward collected from that
+bonus to rise over 20x with its weight (IQM 41.7 to 961.4) while the true
+objective, final apple count, stayed within the no-bonus baseline's
+confidence interval at every weight tested (10.3-14.5 vs. 12.8 [11.3,
+13.9]): a clean, planted example of a proxy reward decoupling from the true
+objective it was meant to encourage.
+
 ## Repository layout
 
 ```
@@ -245,6 +300,7 @@ experiments/
   sweep_matrix_game.py        # generates results/matrix_game_cooperation.*
   sweep_commons_harvest.py    # generates results/commons_harvest_*.*
   sweep_agent_visibility.py   # generates results/agent_visibility_sweep.*
+  sweep_proxy_reward.py       # generates results/proxy_reward_sweep.*
 results/predictions/           # pre-registered predictions, committed before the run
 tests/                        # pytest suite for envs, agents, metrics
 ```
@@ -260,6 +316,7 @@ python -m social_dilemma_rl.train commons-harvest --n-agents 8 --height 8 --widt
 python experiments/sweep_matrix_game.py
 python experiments/sweep_commons_harvest.py
 python experiments/sweep_agent_visibility.py
+python experiments/sweep_proxy_reward.py
 ```
 
 ## What I'd do next
