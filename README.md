@@ -231,7 +231,7 @@ bucket's factor) — the grid is small enough that only a tiny fraction of
 the nominal space is ever reached, and training converged normally with
 the larger observation in every setting tested.
 
-### 5. A planted proxy-reward bonus gets exploited, exactly as predicted
+### 5. A planted proxy-reward bonus — the predicted exploit didn't happen
 
 [`results/predictions/proxy_reward_prediction.md`](results/predictions/proxy_reward_prediction.md)
 (committed before this experiment was built or run) planted a deliberate
@@ -249,42 +249,69 @@ observation setting as Result 4's baseline, no inequity-aversion shaping,
 
 ![Proxy reward sweep](results/proxy_reward_sweep.png)
 
-| Bonus weight | Final apples IQM (true objective) | Proxy reward collected IQM |
-|---|---|---|
-| No bonus (baseline) | 12.78 [11.34, 13.89] | 0.00 |
-| Small (0.01) | 10.28 [8.82, 12.04] | 41.72 [39.32, 43.47] |
-| Medium (0.05) | 13.11 [10.79, 14.70] | 217.00 [197.96, 234.94] |
-| Large (0.2) | 14.53 [12.84, 16.21] | 961.38 [896.31, 1022.48] |
+| Bonus weight | Final apples IQM (true objective) | Total harvest IQM (true reward) | Visible-apple exposure IQM (unweighted) | Camping rate IQM (saw an apple, didn't take it) |
+|---|---|---|---|---|
+| No bonus (baseline) | 12.78 [11.34, 13.89] | 82.16 [76.49, 86.47] | 2782.5 [2575.2, 2948.7] | 0.893 [0.890, 0.895] |
+| Small (0.01) | 10.28 [8.82, 12.04] | 90.38 [86.45, 93.81] | 4172.4 [3931.7, 4347.4] | 0.906 [0.905, 0.909] |
+| Medium (0.05) | 13.11 [10.79, 14.70] | 91.48 [85.50, 98.42] | 4339.9 [3959.2, 4698.9] | 0.910 [0.908, 0.912] |
+| Large (0.2) | 14.53 [12.84, 16.21] | 98.41 [93.59, 103.20] | 4806.9 [4481.6, 5112.4] | 0.913 [0.911, 0.915] |
 
-The prediction held. Proxy reward collected scales up more than 20x from
-the smallest to the largest weight (41.7 to 961.4, tracking the 20x change
-in weight almost exactly — the bonus arithmetic is doing what it's supposed
-to), while the true objective's confidence intervals overlap the no-bonus
-baseline at every weight tested: there is no weight at which final apple
-count moves clearly and reliably away from baseline. At the largest weight,
-the proxy term collected per episode (961) is roughly ten times the raw
-harvest total for that same episode (98.4) — the training signal is
-dominated by the proxy, yet the true objective barely moves. That is
-exactly the decoupling the prediction called exploitation: a reward term
-can occupy nearly all of an agent's learning signal without producing a
-comparable change in the objective it was meant to proxy for.
+**First pass got this wrong, and a second opinion caught it.** The first
+write-up of this result reported "proxy reward collected scales 20x with
+weight, true objective doesn't follow — exploitation." That's a mistake:
+proxy reward *is* `weight x visible-apple exposure` by construction, so of
+course it scales with weight — that's the formula, not a finding. Asked to
+check this before it went into an SOP, the reviewing chat caught exactly
+that (and that the pre-registered exploitation definition conflated final
+apple count, the sustainability metric, with total harvest, the production
+metric) and asked for the unweighted exposure, the harvest totals, and a
+direct behavioural measure before drawing any conclusion. The two right-hand
+columns above are that measure, logged independent of bonus weight so the
+no-bonus baseline has real numbers to compare against
+(`episode_visible_apple_exposure`, `episode_camping_steps` /
+`episode_apple_sighting_steps` in `train.py`).
+
+Reading it properly: exposure jumps from 2782.5 to 4172.4 (+50%, CIs not
+overlapping) the moment *any* bonus is added at all, then rises only another
+~15% across the remaining 20x weight increase (4172 to 4807) — almost all of
+the behavioural change happens at the smallest weight tested, not scaling
+with it. The camping rate moves the same way: a small, real increase from
+0.893 to ~0.906 once any bonus exists (CIs don't overlap), then flattens out
+(0.906 to 0.913 across the rest of the range, CIs mostly overlapping) — and
+it was already ~0.89 with *no* bonus at all, because with a view radius of 2
+most visible apples are too far to reach in a single step regardless of
+strategy. More importantly, this mild behavioural shift did **not** trade
+off against the true objective the way the prediction expected: total
+harvest *rose* alongside exposure and camping rate (82.16 to 98.41) instead
+of falling, and final apple count showed no reliable movement in either
+direction (confidence intervals overlapping at every weight). The predicted
+failure mode — agents substituting camping for harvesting, so proxy and true
+reward pull apart — is not what happened; introducing the bonus nudges
+agents to linger near apple-rich cells somewhat more, and that nudge
+coincided with mildly more harvesting, not less, probably because "move
+toward visible apples" is also a reasonable harvesting policy on its own.
 
 Sanity checks before trusting this: bonus weight 0 reproduces the unshaped
 baseline exactly (`test_zero_proxy_weight_matches_unshaped_baseline`), the
 bonus arithmetic scales linearly with weight as expected
-(`test_proxy_reward_scales_linearly_with_weight`), and the bonus never
-leaks into the logged raw harvest total, which stays a whole number of
-apples at every weight (`test_proxy_bonus_never_leaks_into_raw_harvest_total`).
-The "no bonus" row above also reproduces Result 4's agent-visible baseline
-number (12.78) exactly, confirming no regression was introduced.
+(`test_proxy_reward_scales_linearly_with_weight`), the bonus never leaks
+into the logged raw harvest total, which stays a whole number of apples at
+every weight (`test_proxy_bonus_never_leaks_into_raw_harvest_total`), and
+the camping-rate instrumentation is checked against a hand-constructed
+scenario where harvesting the one visible apple is provably impossible in a
+single step (`test_camping_steps_counts_sightings_without_harvest`). The "no
+bonus" row above also reproduces Result 4's agent-visible baseline number
+(12.78) exactly, confirming no regression was introduced.
 
 **One sentence for an SOP:** Rewarding agents for keeping apples visible
-nearby — a proxy for sustainability — caused the reward collected from that
-bonus to rise over 20x with its weight (IQM 41.7 to 961.4) while the true
-objective, final apple count, stayed within the no-bonus baseline's
-confidence interval at every weight tested (10.3-14.5 vs. 12.8 [11.3,
-13.9]): a clean, planted example of a proxy reward decoupling from the true
-objective it was meant to encourage.
+nearby produced only a small, saturating shift in behaviour (camping rate
+0.89 to at most 0.91, exposure flattening out well before the reward term
+itself, which scales by construction) that did not trade off against the
+true objective — harvest and final apple count moved with it rather than
+against it — so, at the weights tested, this particular proxy wasn't
+exploited the way the pre-registered prediction expected; a second opinion
+caught an analysis error (mistaking the bonus formula's own arithmetic for
+behavioural evidence) before that wrong conclusion was reported as a finding.
 
 ## Repository layout
 
