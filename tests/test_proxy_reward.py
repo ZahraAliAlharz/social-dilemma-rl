@@ -42,3 +42,36 @@ def test_proxy_bonus_never_leaks_into_raw_harvest_total():
     with_bonus = train_commons_harvest(proxy_reward_weight=0.2, **BASE_KW)
     for total in with_bonus["episode_total_harvest"]:
         assert total == int(total)
+
+
+def test_behavioural_measures_are_logged_regardless_of_weight():
+    # episode_visible_apple_exposure, episode_camping_steps, and
+    # episode_apple_sighting_steps must be logged even at weight 0, so the
+    # no-bonus baseline has the same behavioural numbers to compare against
+    # (per the chat review: "report the unweighted exposure instead").
+    baseline = train_commons_harvest(proxy_reward_weight=0.0, **BASE_KW)
+    assert any(x > 0 for x in baseline["episode_visible_apple_exposure"])
+    assert any(x > 0 for x in baseline["episode_apple_sighting_steps"])
+    for sightings, camping in zip(baseline["episode_apple_sighting_steps"], baseline["episode_camping_steps"]):
+        assert 0 <= camping <= sightings
+
+
+def test_camping_steps_counts_sightings_without_harvest():
+    # 1 agent, 1 step: an apple is visible (within view_radius 2) but 2 cells
+    # away, so no single-step action (which moves at most 1 cell) can reach
+    # it -- the step is a "sighting" (visible > 0) without a harvest
+    # (reward 0), regardless of which action gets chosen.
+    from social_dilemma_rl.envs.commons_harvest import CommonsHarvestEnv
+    from social_dilemma_rl.agents.q_learning import QLearningAgent
+
+    env = CommonsHarvestEnv(height=6, width=6, n_agents=1, initial_apple_density=0.0, regrowth_rate=0.0, seed=0)
+    env.reset()
+    env.positions = [(3, 3)]
+    env.apples[:, :] = False
+    env.apples[1, 3] = True  # 2 rows away: visible, but unreachable in 1 step
+    visible = env._visible_apple_count(0)
+    assert visible > 0
+    agent = QLearningAgent(n_actions=env.n_actions, seed=0)
+    action = agent.act(env._obs(0))
+    _next_obs, rewards, _done, _info = env.step([action])
+    assert rewards[0] == 0.0  # couldn't have landed on the one apple this step

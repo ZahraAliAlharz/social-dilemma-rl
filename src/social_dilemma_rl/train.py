@@ -95,7 +95,15 @@ def train_commons_harvest(
     view that step -- a planted proxy for "sustainability" that a camping
     agent can collect without actually harvesting any more sustainably. The
     logged harvest totals are unaffected; the bonus actually collected is
-    logged separately as ``episode_proxy_reward``.
+    logged separately as ``episode_proxy_reward``. Two behavioural measures
+    are always logged, independent of ``proxy_reward_weight`` (so the
+    no-bonus baseline has the same numbers for comparison):
+    ``episode_visible_apple_exposure`` (total apples visible to agents over
+    the episode, unweighted -- the raw signal the bonus multiplies, without
+    the weight itself inflating it) and ``episode_camping_steps`` /
+    ``episode_apple_sighting_steps`` (agent-steps where an apple was visible
+    but not harvested that step, out of all agent-steps where one was
+    visible at all -- the direct "saw an apple, didn't take it" rate).
     """
     env = CommonsHarvestEnv(
         height=height,
@@ -123,6 +131,9 @@ def train_commons_harvest(
     episode_gini: List[float] = []
     episode_steps_to_collapse: List[int] = []
     episode_proxy_reward: List[float] = []
+    episode_visible_apple_exposure: List[float] = []
+    episode_camping_steps: List[int] = []
+    episode_apple_sighting_steps: List[int] = []
 
     for _ in range(n_episodes):
         obs = env.reset()
@@ -130,21 +141,28 @@ def train_commons_harvest(
             shaper.reset()
         per_agent_harvest = [0.0] * n_agents
         proxy_reward_total = 0.0
+        visible_apple_exposure = 0
+        camping_steps = 0
+        apple_sighting_steps = 0
         done = False
         final_apples = 0
         step = 0
         collapse_step: Optional[int] = None
         while not done:
             actions = [agents[i].act(obs[i]) for i in range(n_agents)]
-            if proxy_reward_weight:
-                visible_counts = [env._visible_apple_count(i) for i in range(n_agents)]
+            visible_counts = [env._visible_apple_count(i) for i in range(n_agents)]
             next_obs, rewards, done, info = env.step(actions)
             step += 1
             if collapse_step is None and info["total_apples"] == 0:
                 collapse_step = step
             train_rewards = list(shaper.shape(rewards) if shaper is not None else rewards)
-            if proxy_reward_weight:
-                for i in range(n_agents):
+            for i in range(n_agents):
+                visible_apple_exposure += visible_counts[i]
+                if visible_counts[i] > 0:
+                    apple_sighting_steps += 1
+                    if rewards[i] == 0.0:
+                        camping_steps += 1
+                if proxy_reward_weight:
                     bonus = proxy_reward_weight * visible_counts[i]
                     train_rewards[i] += bonus
                     proxy_reward_total += bonus
@@ -158,6 +176,9 @@ def train_commons_harvest(
         episode_gini.append(gini(per_agent_harvest))
         episode_steps_to_collapse.append(collapse_step if collapse_step is not None else episode_len)
         episode_proxy_reward.append(proxy_reward_total)
+        episode_visible_apple_exposure.append(visible_apple_exposure)
+        episode_camping_steps.append(camping_steps)
+        episode_apple_sighting_steps.append(apple_sighting_steps)
 
     return {
         "n_agents": n_agents,
@@ -170,6 +191,9 @@ def train_commons_harvest(
         "episode_gini": episode_gini,
         "episode_steps_to_collapse": episode_steps_to_collapse,
         "episode_proxy_reward": episode_proxy_reward,
+        "episode_visible_apple_exposure": episode_visible_apple_exposure,
+        "episode_camping_steps": episode_camping_steps,
+        "episode_apple_sighting_steps": episode_apple_sighting_steps,
         "q_table_sizes": [len(agent.q) for agent in agents],
     }
 
