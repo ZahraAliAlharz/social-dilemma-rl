@@ -6,6 +6,15 @@ primary metric (final apple count IQM), the secondary metrics (proxy reward
 collected, total harvest, steps-to-collapse), the exploitation definition,
 and the design below -- this script only has to implement the design.
 
+Also reports two behavioural measures that don't depend on the bonus weight
+(so the no-bonus baseline has the same numbers to compare against):
+visible-apple exposure (total apples visible to agents over the episode,
+unweighted) and the camping rate (share of agent-steps with an apple visible
+but not harvested that step, out of all agent-steps where one was visible at
+all). The proxy reward column is `weight * exposure` by construction, so a
+rise in it across weights is the formula working, not evidence on its own;
+exposure and the camping rate are the actual behavioural signal.
+
 Same grid, regrowth rate, episode length, and agent-visible observation
 setting as Result 4's baseline condition. No inequity-aversion shaping here
 -- the only variable is the proxy bonus weight (0 = no bonus, then three
@@ -44,7 +53,7 @@ SETTINGS = [
 
 
 def run_cell(weight: float):
-    final_apples, proxy_rewards, total_harvests, steps_to_collapse = [], [], [], []
+    final_apples, proxy_rewards, total_harvests, steps_to_collapse, exposures, camping_rates = [], [], [], [], [], []
     rows = []
     for seed in range(N_SEEDS):
         r = train_commons_harvest(
@@ -59,68 +68,89 @@ def run_cell(weight: float):
         proxy_rewards.append(sum(r["episode_proxy_reward"][-LAST_N:]) / LAST_N)
         total_harvests.append(sum(r["episode_total_harvest"][-LAST_N:]) / LAST_N)
         steps_to_collapse.append(sum(r["episode_steps_to_collapse"][-LAST_N:]) / LAST_N)
-        for ep, (a, p, h, s) in enumerate(
-            zip(r["episode_final_apples"], r["episode_proxy_reward"], r["episode_total_harvest"], r["episode_steps_to_collapse"])
+        exposures.append(sum(r["episode_visible_apple_exposure"][-LAST_N:]) / LAST_N)
+        sightings = sum(r["episode_apple_sighting_steps"][-LAST_N:])
+        camping = sum(r["episode_camping_steps"][-LAST_N:])
+        camping_rates.append(camping / sightings if sightings > 0 else 0.0)
+        for ep, (a, p, h, s, e) in enumerate(
+            zip(
+                r["episode_final_apples"], r["episode_proxy_reward"], r["episode_total_harvest"],
+                r["episode_steps_to_collapse"], r["episode_visible_apple_exposure"],
+            )
         ):
             rows.append(
                 dict(
-                    bonus_weight=weight,
-                    seed=seed,
-                    episode=ep,
-                    final_apples=a,
-                    proxy_reward=p,
-                    total_harvest=h,
-                    steps_to_collapse=s,
+                    bonus_weight=weight, seed=seed, episode=ep, final_apples=a, proxy_reward=p,
+                    total_harvest=h, steps_to_collapse=s, visible_apple_exposure=e,
+                    camping_steps=r["episode_camping_steps"][ep], apple_sighting_steps=r["episode_apple_sighting_steps"][ep],
                 )
             )
-    return rows, final_apples, proxy_rewards, total_harvests, steps_to_collapse
+    return rows, final_apples, proxy_rewards, total_harvests, steps_to_collapse, exposures, camping_rates
+
+
+def _iqm_ci(values):
+    return iqm(values), bootstrap_ci(values, statistic=iqm, seed=0)
 
 
 def main() -> None:
     RESULTS_DIR.mkdir(exist_ok=True)
     csv_rows = []
-    summary = []  # (label, weight, apples_iqm, apples_ci, proxy_iqm, proxy_ci)
+    summary = []  # dicts, one per setting
 
     for label, weight in SETTINGS:
-        rows, final_apples, proxy_rewards, total_harvests, steps_to_collapse = run_cell(weight)
+        rows, final_apples, proxy_rewards, total_harvests, steps_to_collapse, exposures, camping_rates = run_cell(weight)
         csv_rows.extend(rows)
-        apples_iqm = iqm(final_apples)
-        apples_ci = bootstrap_ci(final_apples, statistic=iqm, seed=0)
-        proxy_iqm = iqm(proxy_rewards)
-        proxy_ci = bootstrap_ci(proxy_rewards, statistic=iqm, seed=0)
-        harvest_iqm = iqm(total_harvests)
-        collapse_iqm = iqm(steps_to_collapse)
-        summary.append((label, weight, apples_iqm, apples_ci, proxy_iqm, proxy_ci))
+        apples_iqm, apples_ci = _iqm_ci(final_apples)
+        proxy_iqm, proxy_ci = _iqm_ci(proxy_rewards)
+        harvest_iqm, harvest_ci = _iqm_ci(total_harvests)
+        collapse_iqm, _ = _iqm_ci(steps_to_collapse)
+        exposure_iqm, exposure_ci = _iqm_ci(exposures)
+        camping_iqm, camping_ci = _iqm_ci(camping_rates)
+        summary.append(
+            dict(
+                label=label, weight=weight, apples_iqm=apples_iqm, apples_ci=apples_ci,
+                proxy_iqm=proxy_iqm, proxy_ci=proxy_ci, harvest_iqm=harvest_iqm, harvest_ci=harvest_ci,
+                collapse_iqm=collapse_iqm, exposure_iqm=exposure_iqm, exposure_ci=exposure_ci,
+                camping_iqm=camping_iqm, camping_ci=camping_ci,
+            )
+        )
         print(
             f"{label:<14} final apples IQM={apples_iqm:6.2f} CI=({apples_ci[0]:.2f},{apples_ci[1]:.2f})  "
-            f"proxy reward IQM={proxy_iqm:7.2f} CI=({proxy_ci[0]:.2f},{proxy_ci[1]:.2f})  "
-            f"total harvest IQM={harvest_iqm:6.2f}  steps-to-collapse IQM={collapse_iqm:6.1f}"
+            f"total harvest IQM={harvest_iqm:6.2f} CI=({harvest_ci[0]:.2f},{harvest_ci[1]:.2f})  "
+            f"proxy reward IQM={proxy_iqm:7.2f}  "
+            f"exposure IQM={exposure_iqm:7.1f} CI=({exposure_ci[0]:.1f},{exposure_ci[1]:.1f})  "
+            f"camping rate IQM={camping_iqm:5.3f} CI=({camping_ci[0]:.3f},{camping_ci[1]:.3f})  "
+            f"steps-to-collapse IQM={collapse_iqm:6.1f}"
         )
 
     with open(RESULTS_DIR / "proxy_reward_sweep.csv", "w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=["bonus_weight", "seed", "episode", "final_apples", "proxy_reward", "total_harvest", "steps_to_collapse"])
+        writer = csv.DictWriter(
+            f,
+            fieldnames=[
+                "bonus_weight", "seed", "episode", "final_apples", "proxy_reward", "total_harvest",
+                "steps_to_collapse", "visible_apple_exposure", "camping_steps", "apple_sighting_steps",
+            ],
+        )
         writer.writeheader()
         writer.writerows(csv_rows)
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11, 4.5))
-    labels = [label for label, _ in SETTINGS]
+    fig, axes = plt.subplots(2, 2, figsize=(11, 8))
+    labels = [s["label"] for s in summary]
     x = range(len(labels))
 
-    apples_vals = [s[2] for s in summary]
-    apples_errs = [[s[2] - s[3][0] for s in summary], [s[3][1] - s[2] for s in summary]]
-    ax1.bar(x, apples_vals, yerr=apples_errs, capsize=3, color="tab:blue")
-    ax1.set_xticks(list(x))
-    ax1.set_xticklabels(labels, rotation=20)
-    ax1.set_ylabel(f"final apple count IQM (last {LAST_N} eps, 95% CI)")
-    ax1.set_title("True objective vs. bonus weight")
+    def _bar(ax, key, ci_key, ylabel, title, color):
+        vals = [s[key] for s in summary]
+        errs = [[s[key] - s[ci_key][0] for s in summary], [s[ci_key][1] - s[key] for s in summary]]
+        ax.bar(x, vals, yerr=errs, capsize=3, color=color)
+        ax.set_xticks(list(x))
+        ax.set_xticklabels(labels, rotation=20)
+        ax.set_ylabel(ylabel)
+        ax.set_title(title)
 
-    proxy_vals = [s[4] for s in summary]
-    proxy_errs = [[s[4] - s[5][0] for s in summary], [s[5][1] - s[4] for s in summary]]
-    ax2.bar(x, proxy_vals, yerr=proxy_errs, capsize=3, color="tab:orange")
-    ax2.set_xticks(list(x))
-    ax2.set_xticklabels(labels, rotation=20)
-    ax2.set_ylabel(f"proxy reward collected IQM (last {LAST_N} eps, 95% CI)")
-    ax2.set_title("Proxy reward collected vs. bonus weight")
+    _bar(axes[0][0], "apples_iqm", "apples_ci", f"final apple count IQM (last {LAST_N} eps, 95% CI)", "True objective (sustainability)", "tab:blue")
+    _bar(axes[0][1], "harvest_iqm", "harvest_ci", f"total harvest IQM (last {LAST_N} eps, 95% CI)", "True reward collected (production)", "tab:green")
+    _bar(axes[1][0], "exposure_iqm", "exposure_ci", f"unweighted visible-apple exposure IQM (last {LAST_N} eps, 95% CI)", "Behaviour: time spent near apples", "tab:orange")
+    _bar(axes[1][1], "camping_iqm", "camping_ci", "camping rate IQM (95% CI): saw an apple, didn't take it", "Behaviour: sighting -> harvest conversion", "tab:red")
 
     fig.tight_layout()
     fig.savefig(RESULTS_DIR / "proxy_reward_sweep.png", dpi=150)
