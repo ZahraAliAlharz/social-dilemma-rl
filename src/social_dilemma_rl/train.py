@@ -81,6 +81,8 @@ def train_commons_harvest(
     fine_cost_self: float = 1.0,
     fine_cost_target: float = 50.0,
     fine_trace_includes_fines: bool = False,
+    trace_update: str = "ema",
+    trace_decay: float = 0.9,
     seed: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Train N independent Q-learning agents in the commons-harvest gridworld.
@@ -148,7 +150,13 @@ def train_commons_harvest(
         )
         for i in range(n_agents)
     ]
-    shaper = InequityAversion(n_agents, alpha=inequity_alpha, beta=inequity_beta) if use_inequity_aversion else None
+    shaper = (
+        InequityAversion(
+            n_agents, alpha=inequity_alpha, beta=inequity_beta,
+            trace_update=trace_update, trace_decay=trace_decay,
+        )
+        if use_inequity_aversion else None
+    )
 
     episode_total_harvest: List[float] = []
     episode_final_apples: List[int] = []
