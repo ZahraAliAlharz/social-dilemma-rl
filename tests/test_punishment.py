@@ -121,6 +121,23 @@ def test_fines_never_leak_into_raw_harvest_total():
         assert total == int(total)
 
 
+def test_punishment_off_reproduces_result_4_baseline_exactly():
+    # Same env setup, seeds, and window as sweep_agent_visibility.py's
+    # "no shaping" / agent-visible cell (README Result 4): final apples
+    # IQM 12.78. Punishment is off by default, so this new code path must
+    # not have disturbed that published number at all.
+    from social_dilemma_rl.metrics import iqm
+
+    env_kwargs = dict(n_agents=8, height=8, width=8, initial_apple_density=0.3, regrowth_radius=1, episode_len=200)
+    final_apples = []
+    for seed in range(10):
+        r = train_commons_harvest(
+            n_episodes=150, regrowth_rate=0.01, agent_visibility=True, seed=seed * 13, **env_kwargs,
+        )
+        final_apples.append(sum(r["episode_final_apples"][-20:]) / 20)
+    assert round(iqm(final_apples), 2) == 12.78
+
+
 def test_punishment_off_matches_pre_punishment_baseline():
     # The default (punishment_mode="off") must reproduce the exact same
     # training trajectory as before this feature existed -- same seed, same
