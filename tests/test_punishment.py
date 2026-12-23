@@ -1,5 +1,8 @@
 """Checks for the optional sixth ("fine") action added for the punishment
-experiment (does the envy penalty need punishment to work?).
+experiment (does the envy penalty need punishment to work?), plus the two
+controls added afterward (random policy, random shocks) to test whether
+fining needs to be *contingent* on behaviour to have an effect, or whether
+the same amount of noise would do just as well.
 
 Mirrors test_inequity_aversion.py's and test_proxy_reward.py's approach:
 hand-worked checks against controlled positions, plus continuity/leakage
@@ -199,3 +202,71 @@ def test_fine_trace_includes_fines_flag_changes_the_shaped_training_reward():
     shaped_apples_only = apples_only_trace.shape(rewards)
     shaped_with_fines = with_fines_trace.shape([r + f for r, f in zip(rewards, fine_adjustments)])
     assert shaped_apples_only != shaped_with_fines
+
+
+def test_random_policy_acts_identically_regardless_of_reward_shaping():
+    # random_policy pins epsilon at 1.0, so every act() call draws uniformly
+    # and never consults the Q-table. Agent action sequences are drawn
+    # before that step's reward is known, so a reward-shaping setting that
+    # would otherwise hugely change behaviour (here, a huge inequity-aversion
+    # alpha) must leave the action/outcome sequence bit-for-bit identical.
+    kw = dict(
+        n_agents=3, height=6, width=6, initial_apple_density=0.3, regrowth_radius=1,
+        episode_len=20, regrowth_rate=0.05, n_episodes=5, random_policy=True, seed=0,
+    )
+    no_shaping = train_commons_harvest(use_inequity_aversion=False, **kw)
+    huge_shaping = train_commons_harvest(use_inequity_aversion=True, inequity_alpha=1000.0, **kw)
+    assert no_shaping["episode_final_apples"] == huge_shaping["episode_final_apples"]
+    assert no_shaping["episode_total_harvest"] == huge_shaping["episode_total_harvest"]
+
+
+def test_random_shock_prob_zero_matches_the_pre_existing_baseline():
+    kw = dict(
+        n_agents=3, height=6, width=6, initial_apple_density=0.3, regrowth_radius=1,
+        episode_len=20, regrowth_rate=0.05, n_episodes=5, punishment_mode="dummy", seed=0,
+    )
+    implicit = train_commons_harvest(**kw)
+    explicit = train_commons_harvest(random_shock_prob=0.0, **kw)
+    assert explicit["episode_final_apples"] == implicit["episode_final_apples"]
+    assert explicit["episode_random_shocks"] == [0] * 5
+
+
+def test_random_shock_lands_every_step_at_probability_one():
+    r = train_commons_harvest(
+        n_agents=2, height=10, width=10, initial_apple_density=0.0, regrowth_rate=0.0,
+        episode_len=20, n_episodes=3, punishment_mode="dummy", random_shock_prob=1.0, seed=0,
+    )
+    assert r["episode_random_shocks"] == [20, 20, 20]
+
+
+def test_random_shock_only_touches_training_reward_not_raw_harvest():
+    # Single step, so both runs' first action is drawn before either run's
+    # reward (or shock) is known -- identical raw harvest that step proves
+    # the shock was applied to training reward only, never the raw one.
+    # (Over many steps, a shock changes the Q-updates and so the *policy*,
+    # which legitimately changes later raw harvest too -- that's not a leak,
+    # it's the point of the control, so this check is single-step only.)
+    kw = dict(
+        n_agents=3, height=6, width=6, initial_apple_density=1.0, regrowth_rate=0.0,
+        episode_len=1, n_episodes=1, punishment_mode="dummy", seed=0,
+    )
+    no_shock = train_commons_harvest(random_shock_prob=0.0, **kw)
+    with_shock = train_commons_harvest(random_shock_prob=1.0, random_shock_cost=50.0, **kw)
+    assert with_shock["episode_total_harvest"] == no_shock["episode_total_harvest"]
+    assert with_shock["episode_final_apples"] == no_shock["episode_final_apples"]
+    assert with_shock["episode_collective_return_with_fines"][0] < no_shock["episode_collective_return_with_fines"][0]
+
+
+def test_random_shock_cost_lands_on_exactly_one_agent_per_step():
+    # No apples at all, so raw reward is 0 every step; with probability 1 a
+    # shock lands every step, each time docking exactly one agent's training
+    # reward by random_shock_cost -- collective_return_with_fines (which
+    # sums raw reward plus every externally-imposed adjustment) must equal
+    # exactly -cost * episode_len.
+    episode_len = 15
+    r = train_commons_harvest(
+        n_agents=4, height=10, width=10, initial_apple_density=0.0, regrowth_rate=0.0,
+        episode_len=episode_len, n_episodes=1, punishment_mode="dummy",
+        random_shock_prob=1.0, random_shock_cost=50.0, seed=0,
+    )
+    assert r["episode_collective_return_with_fines"][0] == -50.0 * episode_len
