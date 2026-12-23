@@ -2,11 +2,13 @@
 
 Branch: `punishment-experiment` (off `master`, never merged into it by me).
 
-## Status: Steps 0-5 all done. Awaiting Zahra's review.
+## Status: Steps 0-5 done, plus two post-hoc controls. Awaiting Zahra's review.
 
-This branch is feature-complete per the original task spec. Nothing is
-blocked. The remaining open items are all "Zahra should look at this,"
-not "Claude needs to do more work" -- see Open questions below.
+This branch is feature-complete per the original task spec, plus two
+controls Zahra asked for afterward (random policy, random shock matched to
+the real fine rate). Nothing is blocked. The remaining open items are all
+"Zahra should look at this," not "Claude needs to do more work" -- see
+Open questions below.
 
 ## What's done, step by step
 
@@ -99,6 +101,46 @@ states plainly that the implementation was done with Claude Code, that
 Zahra wrote the prediction herself, and that the work is pending her
 review -- not that she has reviewed it, since she hasn't yet.
 
+### Post-hoc controls: random policy and random shock
+
+`ec19ebc` (code + tests: `random_policy` and `random_shock_prob`/
+`random_shock_cost` params on `train_commons_harvest`, both default off,
+so no existing result changed -- verified against the result_4 exact-match
+test, still 12.78), `59e38dc` (unrelated small cleanup, see below), then
+`8966469` (script + run + README write-up). Both run under the envy-only
+reward setting, same env/seeds/window as the main grid:
+
+- Random policy (agents never consult the Q-table, same 6-action space as
+  the real fine condition): 3.83 [3.14, 4.93] final apples -- *more* than
+  either the real dummy cell (0.00) or the real fine cell (2.52). No
+  learning at all already beats the learned envy-averse policy here.
+- Random shock, dummy action, at the real fine-landing rate (0.445/step):
+  0.99 [0.77, 1.44] -- above the real dummy floor, below the real fine
+  cell, CIs non-overlapping both ways. Matching the rate recovers part of
+  the effect, not all of it.
+
+Conclusion written into the README: **no evidence that agents learned
+restraint.** The remaining gap (0.99 vs. 2.52) could be the fine's
+contingency actually mattering, or could just be that a real fine always
+lands on whoever is nearest another agent -- i.e. whoever is in a
+contested apple patch -- which would produce the same gap with no agent
+ever "choosing" to avoid anything. This experiment has no behavioural
+evidence to tell those two apart, so the README doesn't claim restraint.
+Also removed the word "rescue" from the Step 4 fine-cost paragraph (it
+was describing an effect size, not a return to sustainability).
+`results/punishment_controls.csv` has the raw per-seed/episode numbers.
+
+```bash
+python experiments/sweep_punishment_controls.py   # ~6 min, 20 runs
+```
+
+### Unrelated small cleanup
+
+`59e38dc` -- dropped a "suitable for pasting into a grad SOP" aside from
+`results/predictions/proxy_reward_prediction.md`. Not connected to the
+punishment experiment; just tidying, done in its own commit since it
+touches an unrelated file.
+
 ## Open questions / next steps for Zahra
 
 1. **Please review the README's Result 6 section and `docs/explain.md`**
@@ -123,4 +165,5 @@ pytest -q                                      # 57 fast tests
 pytest -q -k result_4                          # 1 slow regression test (~3 min)
 python experiments/sweep_punishment.py         # ~35 min, writes results/punishment_sweep.{csv,png}
 python experiments/sweep_punishment_followups.py   # ~18 min, writes results/punishment_followups.csv
+python experiments/sweep_punishment_controls.py    # ~6 min, writes results/punishment_controls.csv
 ```
