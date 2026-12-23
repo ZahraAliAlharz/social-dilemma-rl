@@ -98,7 +98,8 @@ the fact (`experiments/sweep_punishment_controls.py`):
   reason tied to anything it did.
 
 The random-shock control landed partway between "do-nothing dummy" and
-"real fine": better than no penalty at all, worse than the real thing. So
+"real fine": better than the envy penalty with the dummy action, worse
+than the real fine. So
 matching the *rate* alone doesn't fully explain the real fine's effect --
 but that gap doesn't mean agents learned to behave more cautiously to
 avoid being fined. A real fine always lands on whoever is standing closest
