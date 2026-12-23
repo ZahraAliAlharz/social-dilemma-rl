@@ -353,7 +353,7 @@ every penalty setting by a similar, small amount. In the *unshaped*
 baseline, fining does the opposite of what it does under a penalty: final
 apples *fall* relative to dummy (16.37 to 3.22) rather than rise.
 
-**Two things weren't anticipated by the design, and are worth stating
+**Three things weren't anticipated by the design, and are worth stating
 plainly rather than folding into the headline number:**
 
 1. **The dummy control is not neutral.** In the no-penalty row, just
@@ -364,9 +364,10 @@ plainly rather than folding into the headline number:**
    random harvesting during exploration — not verified further here).
    This is exactly why the design used dummy, not the old 5-action
    baseline, as the comparison point for fine; had "no sixth action" been
-   used as the baseline instead, the fine-vs-baseline gap in the no-penalty
-   row would have looked like collapse (12.78 to 3.22) rather than a
-   partial recovery from an inflated control (16.37 to 3.22).
+   used as the baseline instead, the fine-vs-baseline drop in the
+   no-penalty row would have looked smaller (12.78 to 3.22, a drop of
+   9.56) than it actually is against the correct control (16.37 to 3.22,
+   a drop of 13.15).
 2. **Agents fine constantly, in every setting, including the unshaped
    baseline where fining can only ever cost the fining agent reward** (no
    inequity-aversion channel exists there to turn a rival's loss into a
