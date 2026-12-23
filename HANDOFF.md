@@ -1,14 +1,17 @@
 # Handoff: does the envy penalty need punishment to work?
 
-Branch: `punishment-experiment` (off `master`, never merged into it by me).
+Branch: `punishment-experiment` (off `master`). Merged into `master` with a
+normal merge commit, on Zahra's instruction -- the branch itself is kept,
+not deleted.
 
-## Status: Steps 0-5 done, plus two post-hoc controls. Awaiting Zahra's review.
+## Status: merged into master. Zahra's full review is still open.
 
-This branch is feature-complete per the original task spec, plus two
-controls Zahra asked for afterward (random policy, random shock matched to
-the real fine rate). Nothing is blocked. The remaining open items are all
-"Zahra should look at this," not "Claude needs to do more work" -- see
-Open questions below.
+Everything below was done on `punishment-experiment` and is now in
+`master` too: the original task spec (Steps 0-5), plus two controls Zahra
+asked for afterward (random policy, random shock matched to the real fine
+rate), plus the wording fixes from her last review pass. The merge is not
+the same as her reviewing the content -- that's still open. See Open
+questions below.
 
 ## What's done, step by step
 
@@ -145,25 +148,28 @@ touches an unrelated file.
 ## Open questions / next steps for Zahra
 
 1. **Please review the README's Result 6 section and `docs/explain.md`**
-   -- I haven't had anyone check this writeup yet, and the two
-   unanticipated findings (dummy control not neutral, constant fining in
-   the unshaped baseline) are exactly the kind of thing worth a second
-   pair of eyes on before you'd want to cite this anywhere.
-2. `docs/explain.md`'s 10 professor-question answers are left blank for
+   -- your full review of the content is still open. Merging to `master`
+   only means the code and write-up are now in the main branch; it isn't
+   a substitute for you reading it. The three unanticipated findings
+   (dummy control not neutral, constant fining in the unshaped baseline,
+   and the random-shock/random-policy controls' gap) are exactly the kind
+   of thing worth a second pair of eyes on before you'd cite this anywhere.
+2. `docs/explain.md`'s 11 professor-question answers are left blank for
    you on purpose -- I'm not filling those in.
-3. Nothing is blocking further work on this branch. If you want to push on
-   any of the new "What I'd do next" items (why agents fine so often with
-   no incentive to; a less extreme fine cost; the delayed-penalty idea
-   from Result 3), say which one and I'll pick it up the same way --
-   prediction first, then build.
-4. This branch has not been merged into `main`, and I won't merge it
-   without you asking.
+3. Nothing is blocking further work. If you want to push on any of the
+   "What I'd do next" items (why agents fine so often with no incentive
+   to; a less extreme fine cost; the delayed-penalty idea from Result 3;
+   logging each fine target's local apple density), say which one and
+   I'll pick it up the same way -- prediction first, then build.
+4. `punishment-experiment` merged into `master` with a normal merge
+   commit, on your instruction. The branch itself still exists and
+   wasn't deleted.
 
 ## Full reproduction
 
 ```bash
-pytest -q                                      # 57 fast tests
-pytest -q -k result_4                          # 1 slow regression test (~3 min)
+pytest -q                                      # 63 tests, ~3 min (one slow regression test included)
+pytest -q -k "not result_4"                    # same tests minus the slow one, <5 sec
 python experiments/sweep_punishment.py         # ~35 min, writes results/punishment_sweep.{csv,png}
 python experiments/sweep_punishment_followups.py   # ~18 min, writes results/punishment_followups.csv
 python experiments/sweep_punishment_controls.py    # ~6 min, writes results/punishment_controls.csv
