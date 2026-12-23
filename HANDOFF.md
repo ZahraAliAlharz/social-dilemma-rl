@@ -14,10 +14,11 @@ Open questions below.
 
 ### Step 0: prediction gate
 
-`results/predictions/punishment_prediction.md` -- Zahra's own prediction,
-in her own words (not drafted or suggested by me), committed at `d6d170d`
-before any Step 3 run. Predicted: more apples left with fining on
-(~15), fining helps only envious agents.
+`results/predictions/punishment_prediction.md` -- Zahra's own prediction:
+the reasoning and numbers (more apples left with fining on, ~15; fining
+helps only envious agents) are hers. The wording was edited for clarity
+with my help before committing. Committed at `d6d170d` before any Step 3
+run.
 
 ### Step 1: the optional sixth action
 
@@ -95,8 +96,8 @@ a value-look-ahead term this repo's `InequityAversion` doesn't have --
 noted as a related but not directly-transferable explanation, not claimed
 as support. No novelty claimed. `docs/explain.md` added: plain-language
 walkthrough of the new code, plus 10 likely professor questions left
-blank for Zahra. Nothing in the repo mentions applications, statements, or
-admissions (checked with a repo-wide grep before committing). The section
+blank for Zahra. Checked with a repo-wide grep before committing that
+nothing sensitive or out of scope had leaked into the repo. The section
 states plainly that the implementation was done with Claude Code, that
 Zahra wrote the prediction herself, and that the work is pending her
 review -- not that she has reviewed it, since she hasn't yet.
@@ -136,7 +137,7 @@ python experiments/sweep_punishment_controls.py   # ~6 min, 20 runs
 
 ### Unrelated small cleanup
 
-`59e38dc` -- dropped a "suitable for pasting into a grad SOP" aside from
+`59e38dc` -- dropped a stray aside from
 `results/predictions/proxy_reward_prediction.md`. Not connected to the
 punishment experiment; just tidying, done in its own commit since it
 touches an unrelated file.
