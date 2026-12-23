@@ -81,6 +81,32 @@ ways, as a double-check: with the paper's version of the running-average
 formula, with smaller fine amounts, and with ten completely new random
 seeds.
 
+### 6. Two controls, added after the main experiment: is this restraint, or just noise?
+
+The main experiment showed fining recovers a few apples under the envy
+penalty. It didn't test *why* -- whether agents actually change their
+behaviour because being fined is possible, or whether the same effect
+would show up from any disruption at all. Two more conditions, run after
+the fact (`experiments/sweep_punishment_controls.py`):
+
+- **Random policy**: agents that ignore their Q-table entirely and pick a
+  random action every single step. This is the "what if nobody learned
+  anything" floor.
+- **Random shock, dummy action**: the fake 6th action stays fake (nobody
+  can really fine anyone), but every so often -- at the same rate real
+  fines actually landed -- one random agent just loses 50 reward for no
+  reason tied to anything it did.
+
+The random-shock control landed partway between "do-nothing dummy" and
+"real fine": better than no penalty at all, worse than the real thing. So
+matching the *rate* alone doesn't fully explain the real fine's effect --
+but that gap doesn't mean agents learned to behave more cautiously to
+avoid being fined. A real fine always lands on whoever is standing closest
+to another agent, which in this environment usually means whoever is
+in a crowded, contested apple patch -- not necessarily anything about how
+that agent chose to act. We have no direct evidence either way; the README
+states this plainly rather than picking the more flattering story.
+
 ## What it found (short version)
 
 Giving agents the ability to fine each other did leave a few more apples
@@ -155,4 +181,11 @@ are in the README's Result 6 section.
 10. If you had unlimited compute, what's the next single experiment you'd
     run to pin down why fining helps so little compared to the original
     paper?
+
+
+
+11. The random-shock control recovered about a third of the real fine's
+    effect. Could you design a follow-up that actually distinguishes
+    "agents learned to avoid being fined" from "fines happen to land on
+    agents that were going to lose out anyway"?
 

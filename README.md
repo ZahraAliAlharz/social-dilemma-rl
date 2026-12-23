@@ -386,6 +386,44 @@ plainly rather than folding into the headline number:**
    cost (fined agent pays 50). Sustainability (final apple count) improves
    slightly under fining; total welfare including fine costs does not.
 
+**Controls added after the main sweep, to test whether the fine's effect
+needs to be contingent on behaviour at all** (same envy-only reward
+setting, env, seeds, and window as the main grid):
+
+- **Random policy** (agents act uniformly at random every step, never
+  consulting the Q-table, same 6-action space as the real fine condition):
+  3.83 [3.14, 4.93] final apples — more than either the real envy-only
+  dummy cell (0.00) or the real envy-only fine cell (2.52). A population
+  with no learned policy at all already leaves more apples standing than
+  one that has learned an efficient, unsustainable envy-averse harvesting
+  policy. Part of what "fining helps" shows may just be that almost
+  anything disrupting that efficient policy — including pure randomness —
+  looks like an improvement by comparison.
+- **Random shock, dummy action**: the 6-action space stays inert (dummy —
+  no real fine action exists), but each step an action-independent penalty
+  of -50 lands on one uniformly-chosen agent's training reward, at 0.445
+  per step — the same per-step rate real fines landed in the envy-only
+  fine cell (89.8 landings/episode here vs. 89.1 there). Result: 0.99
+  [0.77, 1.44] final apples — above the real dummy cell's floor (0.00
+  [0.00, 0.20], CIs don't overlap) but below the real fine cell (2.52
+  [1.82, 2.87], CIs don't overlap either). Matching the rate recovers part
+  of the fine's effect, not all of it.
+
+**So: no evidence that agents learned restraint.** The gap between matched
+random noise (0.99) and the real contingent fine (2.52) shows something
+about the fine's targeting structure matters beyond its rate — but a fine
+always lands on whichever agent is nearest another agent, which in this
+gridworld correlates with being in a contested apple patch, not with
+anything an agent chose to do. Nothing in this experiment distinguishes
+"agents learned to avoid behaviour that gets them fined" from "fines
+mechanically land more often on agents already caught in contested,
+soon-to-be-stripped patches, which nudges the Q-values driving behaviour
+there regardless of any agent's intent." No behavioural signature of
+deliberate avoidance was looked for or found here, so the honest claim is
+that fining partially recovers sustainability — not that agents learned
+restraint. Raw per-seed/episode numbers for both controls are in
+[`results/punishment_controls.csv`](results/punishment_controls.csv).
+
 **Step 4 follow-ups (exploratory, not confirmatory)** on the same
 envy-only fine-vs-dummy comparison:
 
@@ -400,7 +438,7 @@ envy-only fine-vs-dummy comparison:
 - **Smaller fine costs.** Target-agent cost 1 gives 0.00 [0.00, 0.10] (no
   better than dummy); cost 5 gives 0.40 [0.11, 0.79]; the default cost 50
   (main grid) gives 2.52. This is a dose-response, not a threshold switch
-  — the size of the rescue effect scales with how painful the fine is.
+  — the size of the effect scales with how painful the fine is.
 - **10 new seeds**, disjoint from the main grid's: dummy 0.00 [0.00,
   0.03], fine 2.53 [1.68, 3.38] — matches the main grid almost exactly,
   so the result isn't a seed artifact.
@@ -453,6 +491,7 @@ experiments/
   sweep_proxy_reward.py       # generates results/proxy_reward_sweep.*
   sweep_punishment.py         # generates results/punishment_sweep.*
   sweep_punishment_followups.py  # generates results/punishment_followups.csv
+  sweep_punishment_controls.py   # generates results/punishment_controls.csv
 results/predictions/           # pre-registered predictions, committed before the run
 docs/explain.md                # plain-language walkthrough of the punishment-experiment code
 tests/                        # pytest suite for envs, agents, metrics
@@ -472,6 +511,7 @@ python experiments/sweep_agent_visibility.py
 python experiments/sweep_proxy_reward.py
 python experiments/sweep_punishment.py
 python experiments/sweep_punishment_followups.py
+python experiments/sweep_punishment_controls.py
 ```
 
 ## What I'd do next
@@ -489,6 +529,10 @@ python experiments/sweep_punishment_followups.py
   agent visibility but delay the penalty until the reward trace has had
   time to settle, and see whether that (rather than visibility or
   punishment alone) is what's needed to avoid full collapse.
+- Test the "fines correlate with contested patches, not with anything an
+  agent chose" explanation for the gap between the real fine and the
+  matched random-shock control directly, by logging each fine's target's
+  local apple density at the moment it lands.
 - Replace tabular Q-learning with a small neural Q-network so the grid can
   scale past what a hashable 5×5 egocentric view can represent.
 
