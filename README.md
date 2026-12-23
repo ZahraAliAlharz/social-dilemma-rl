@@ -316,22 +316,185 @@ pre-registered prediction that agents would game it. They didn't: harvest
 rose, and the proxy stayed aligned with the true objective at every weight
 tested.
 
+### 6. Does the envy penalty need punishment to work?
+
+[`results/predictions/punishment_prediction.md`](results/predictions/punishment_prediction.md)
+(Zahra's own prediction, committed before this experiment ran) asked
+whether Result 3's finding — inequity aversion collapsing the commons
+instead of rescuing it — was missing a piece present in Hughes et al.
+(2018)'s own environment: the ability for agents to directly punish one
+another. This experiment adds an optional sixth action, `fine`, that lets
+an agent pay a small cost (1) to make the nearest other agent in range pay
+a much larger one (50) — the same costs Hughes et al. report using — plus
+a `dummy` sixth action (exists, does nothing) as a control for the
+exploration-space change on its own. Same grid, regrowth rate, episode
+length, and agent-visible observation setting as Results 3-5, same 10
+seeds, IQM with bootstrap 95% CIs:
+
+![Punishment sweep](results/punishment_sweep.png)
+
+| Reward setting | No sixth action | Dummy (control) | Fine |
+|---|---|---|---|
+| No penalty | 12.78 [11.34, 13.89] | 16.37 [13.00, 19.98] | 3.22 [1.96, 3.84] |
+| Envy-only | 0.00 [0.00, 0.00] | 0.00 [0.00, 0.20] | **2.52 [1.82, 2.87]** |
+| Guilt-only | 0.00 [0.00, 0.23] | 0.23 [0.01, 0.64] | 2.30 [1.76, 3.05] |
+| Both | 0.00 [0.00, 0.00] | 0.00 [0.00, 0.07] | 1.91 [1.02, 2.60] |
+
+(Final apple count IQM, last 20 of 150 episodes, 10 seeds.)
+
+**The prediction's direction was right, the size and the "only envious
+agents" part were not.** The pre-registered main comparison is envy-only,
+fine vs. dummy: 0.00 to 2.52, confidence intervals not overlapping, so
+fining genuinely does move final apples up off the floor — but nowhere
+near the ~15 predicted. And the same small jump (roughly +2 to +2.5)
+shows up in guilt-only and both as well, not uniquely in envy-only, so
+"fining helps only envious agents" isn't what the data shows; it helps
+every penalty setting by a similar, small amount. In the *unshaped*
+baseline, fining does the opposite of what it does under a penalty: final
+apples *fall* relative to dummy (16.37 to 3.22) rather than rise.
+
+**Three things weren't anticipated by the design, and are worth stating
+plainly rather than folding into the headline number:**
+
+1. **The dummy control is not neutral.** In the no-penalty row, just
+   adding an inert sixth action raises final apples from 12.78 to 16.37 —
+   a real, unexplained behavioural shift from the larger action space
+   alone (a plausible mechanism: epsilon-greedy exploration now has a 1-in-6
+   rather than 1-in-5 chance of landing on a non-moving action, diluting
+   random harvesting during exploration — not verified further here).
+   This is exactly why the design used dummy, not the old 5-action
+   baseline, as the comparison point for fine; had "no sixth action" been
+   used as the baseline instead, the fine-vs-baseline drop in the
+   no-penalty row would have looked smaller (12.78 to 3.22, a drop of
+   9.56) than it actually is against the correct control (16.37 to 3.22,
+   a drop of 13.15).
+2. **Agents fine constantly, in every setting, including the unshaped
+   baseline where fining can only ever cost the fining agent reward** (no
+   inequity-aversion channel exists there to turn a rival's loss into a
+   benefit for the fining agent). 170-230 fine attempts per episode, 88-100
+   landing, out of 1,600 agent-steps per episode (8 agents x 200 steps) —
+   roughly one in nine to one in ten agent-actions. The most likely
+   explanation is Q-table sparsity: the view-conditioned state space is
+   large enough that most states are visited rarely, so a mildly costly
+   action doesn't get reliably learned down everywhere, not that fining is
+   a deliberately adopted strategy. This was not tuned away or hidden —
+   it's reported here because the task was to report honestly whether
+   agents rarely or constantly fine, and they constantly do.
+3. **Default fine costs make collective return (apples plus fines)
+   strongly negative wherever fining is enabled** — roughly -4,430 to
+   -4,850 in every "fine" cell, versus +34 to +86 in every "dummy"/"no
+   sixth action" cell — because of how often fines land at the default
+   cost (fined agent pays 50). Sustainability (final apple count) improves
+   slightly under fining; total welfare including fine costs does not.
+
+**Controls added after the main sweep, to test whether the fine's effect
+needs to be contingent on behaviour at all** (same envy-only reward
+setting, env, seeds, and window as the main grid):
+
+- **Random policy** (agents act uniformly at random every step, never
+  consulting the Q-table, same 6-action space as the real fine condition):
+  3.83 [3.14, 4.93] final apples — more than either the real envy-only
+  dummy cell (0.00) or the real envy-only fine cell (2.52). A population
+  with no learned policy at all already leaves more apples standing than
+  one that has learned an efficient, unsustainable envy-averse harvesting
+  policy. Part of what "fining helps" shows may just be that almost
+  anything disrupting that efficient policy — including pure randomness —
+  looks like an improvement by comparison.
+- **Random shock, dummy action**: the 6-action space stays inert (dummy —
+  no real fine action exists), but each step an action-independent penalty
+  of -50 lands on one uniformly-chosen agent's training reward, at 0.445
+  per step — the same per-step rate real fines landed in the envy-only
+  fine cell (89.8 landings/episode here vs. 89.1 there). Result: 0.99
+  [0.77, 1.44] final apples — above the real dummy cell's floor (0.00
+  [0.00, 0.20], CIs don't overlap) but below the real fine cell (2.52
+  [1.82, 2.87], CIs don't overlap either). Matching the rate recovers part
+  of the fine's effect, not all of it.
+
+**So: no evidence that agents learned restraint.** The gap between matched
+random noise (0.99) and the real contingent fine (2.52) shows something
+about the fine's targeting structure matters beyond its rate — but a fine
+always lands on whichever agent is nearest another agent, which in this
+gridworld correlates with being in a contested apple patch, not with
+anything an agent chose to do. Nothing in this experiment distinguishes
+"agents learned to avoid behaviour that gets them fined" from "fines
+mechanically land more often on agents already caught in contested,
+soon-to-be-stripped patches, which nudges the Q-values driving behaviour
+there regardless of any agent's intent." No behavioural signature of
+deliberate avoidance was looked for or found here, so the honest claim is
+that fining partially recovers sustainability — not that agents learned
+restraint. Raw per-seed/episode numbers for both controls are in
+[`results/punishment_controls.csv`](results/punishment_controls.csv).
+
+**Step 4 follow-ups (exploratory, not confirmatory)** on the same
+envy-only fine-vs-dummy comparison:
+
+- **Paper's actual trace formula.** Hughes et al. (2018) define the
+  smoothed reward trace as `e_t = gamma*lambda*e_{t-1} + r_t` (their eq. 4)
+  rather than this repo's original `e += 0.01*(r - e)`. Reading the full
+  paper (arXiv:1803.08884, main text and supplementary) found no numeric
+  value given anywhere for gamma or lambda, so `trace_decay=0.9` here is
+  this repo's own choice, not a value from the paper. Result: dummy 0.49
+  [0.16, 1.08], fine 2.59 [1.75, 3.38] — the same small gap, so the main
+  finding isn't an artifact of this repo's particular trace formula.
+- **Smaller fine costs.** Target-agent cost 1 gives 0.00 [0.00, 0.10] (no
+  better than dummy); cost 5 gives 0.40 [0.11, 0.79]; the default cost 50
+  (main grid) gives 2.52. This is a dose-response, not a threshold switch
+  — the size of the effect scales with how painful the fine is.
+- **10 new seeds**, disjoint from the main grid's: dummy 0.00 [0.00,
+  0.03], fine 2.53 [1.68, 3.38] — matches the main grid almost exactly,
+  so the result isn't a seed artifact.
+
+**Related work, checked before writing this up (no novelty claimed):**
+Mohamed, Kotamreddy & Jose's "Self-Referenced Social Preferences:
+Cooperation without Observing Others' Rewards" (arXiv:2610.07881, preprint,
+2026) has an appendix ("Why Inequity Aversion Collapses") studying exactly
+this failure mode — inequity-aversion reward shaping collapsing
+cooperation under partial observability, including in a Commons Harvest
+environment. Their diagnosis is specific, though: the collapse traces to a
+*value look-ahead* term in their deep-RL inequity-aversion variant (the
+critic's value estimate of another agent's next observation), which
+misjudges the comparison when that observation falls in a region the
+critic hasn't learned to value — removing just the look-ahead recovers
+most of the lost cooperation in their setup. This repo's `InequityAversion`
+has no critic and no look-ahead at all — it is a plain smoothed-reward-trace
+comparison, closer to Hughes et al.'s original formulation — so their
+specific explanation doesn't transfer directly to the collapse reported in
+Result 3, though the broader theme (inequity aversion behaving worse under
+partial observability than full observability) is consistent with what
+Results 3-4 already found here.
+
+**Caveats:** this is one environment, one grid size, tabular agents, and a
+sixth action with the specific costs Hughes et al. report (self=1,
+target=50) — none of this is claimed to generalize beyond that. The sweep
+script, raw per-seed CSVs, and the follow-up script are in `experiments/`
+and `results/`; see [`docs/explain.md`](docs/explain.md) for a plain-language
+walkthrough of the new code.
+
+**This section was implemented by Claude Code. Zahra wrote the
+pre-registered prediction above herself before any run; the implementation,
+sweep, and write-up were built autonomously from her task instructions and
+are pending her review.**
+
 ## Repository layout
 
 ```
 src/social_dilemma_rl/
   envs/matrix_game.py       # Prisoner's Dilemma / Stag Hunt / Chicken
-  envs/commons_harvest.py   # spatial tragedy-of-the-commons gridworld
+  envs/commons_harvest.py   # spatial tragedy-of-the-commons gridworld, optional fine/dummy action
   agents/q_learning.py      # tabular epsilon-greedy independent Q-learning
   agents/inequity_aversion.py  # Hughes et al. (2018) reward shaping
-  metrics.py                 # cooperation rate, Gini coefficient
+  metrics.py                 # cooperation rate, Gini coefficient, IQM, bootstrap CI
   train.py                   # training loops + CLI
 experiments/
   sweep_matrix_game.py        # generates results/matrix_game_cooperation.*
   sweep_commons_harvest.py    # generates results/commons_harvest_*.*
   sweep_agent_visibility.py   # generates results/agent_visibility_sweep.*
   sweep_proxy_reward.py       # generates results/proxy_reward_sweep.*
+  sweep_punishment.py         # generates results/punishment_sweep.*
+  sweep_punishment_followups.py  # generates results/punishment_followups.csv
+  sweep_punishment_controls.py   # generates results/punishment_controls.csv
 results/predictions/           # pre-registered predictions, committed before the run
+docs/explain.md                # plain-language walkthrough of the punishment-experiment code
 tests/                        # pytest suite for envs, agents, metrics
 ```
 
@@ -347,20 +510,32 @@ python experiments/sweep_matrix_game.py
 python experiments/sweep_commons_harvest.py
 python experiments/sweep_agent_visibility.py
 python experiments/sweep_proxy_reward.py
+python experiments/sweep_punishment.py
+python experiments/sweep_punishment_followups.py
+python experiments/sweep_punishment_controls.py
 ```
 
 ## What I'd do next
 
+- Investigate why agents fine so often even when it can only cost them
+  reward (the unshaped baseline in Result 6) -- is it Q-table sparsity
+  specifically, or something about how the fine action interacts with
+  epsilon-greedy exploration more generally?
+- Test whether a less extreme fine cost (closer to the dose-response
+  values in Result 6's Step 4 follow-up, rather than Hughes et al.'s
+  self=1/target=50) changes the collective-return picture without losing
+  the sustainability gain.
 - Test whether the inequity-aversion penalty is destabilizing early
   exploration itself, independent of observability: run alpha=0.1 with
   agent visibility but delay the penalty until the reward trace has had
-  time to settle, and see whether that (rather than visibility alone)
-  is what's needed to avoid full collapse.
+  time to settle, and see whether that (rather than visibility or
+  punishment alone) is what's needed to avoid full collapse.
+- Test the "fines correlate with contested patches, not with anything an
+  agent chose" explanation for the gap between the real fine and the
+  matched random-shock control directly, by logging each fine's target's
+  local apple density at the moment it lands.
 - Replace tabular Q-learning with a small neural Q-network so the grid can
   scale past what a hashable 5×5 egocentric view can represent.
-- Add a punishment/"zap" action, as in the original Sequential Social
-  Dilemma suite, so agents can sanction free-riders directly instead of
-  only being shaped by a reward term they can't act on.
 
 ## References
 
@@ -371,6 +546,9 @@ python experiments/sweep_proxy_reward.py
   Castañeda, A. G., Dunning, I., Zhu, T., McKee, K., Koster, R., Roff, H.,
   & Graepel, T. (2018). Inequity aversion improves cooperation in
   intertemporal social dilemmas. *NeurIPS*.
+- Mohamed, M. A., Kotamreddy, H., & Jose, M. (2026). Self-Referenced Social
+  Preferences: Cooperation without Observing Others' Rewards. *arXiv
+  preprint arXiv:2610.07881*.
 
 ## License
 

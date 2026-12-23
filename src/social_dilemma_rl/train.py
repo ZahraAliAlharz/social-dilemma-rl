@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import random
 from typing import Any, Dict, List, Optional
 
 from .agents.inequity_aversion import InequityAversion
@@ -77,6 +78,15 @@ def train_commons_harvest(
     inequity_beta: float = 0.05,
     agent_visibility: bool = False,
     proxy_reward_weight: float = 0.0,
+    punishment_mode: str = "off",
+    fine_cost_self: float = 1.0,
+    fine_cost_target: float = 50.0,
+    fine_trace_includes_fines: bool = False,
+    trace_update: str = "ema",
+    trace_decay: float = 0.9,
+    random_policy: bool = False,
+    random_shock_prob: float = 0.0,
+    random_shock_cost: float = 50.0,
     seed: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Train N independent Q-learning agents in the commons-harvest gridworld.
@@ -104,6 +114,41 @@ def train_commons_harvest(
     ``episode_apple_sighting_steps`` (agent-steps where an apple was visible
     but not harvested that step, out of all agent-steps where one was
     visible at all -- the direct "saw an apple, didn't take it" rate).
+
+    If ``punishment_mode`` is ``"dummy"`` or ``"fine"``, a sixth action is
+    added to the environment. ``"dummy"`` is a control: the action exists
+    (so the exploration/action-space size is identical to ``"fine"``) but
+    never changes any reward. ``"fine"`` lets an agent hit the nearest other
+    agent within ``view_radius``, costing the punisher ``fine_cost_self``
+    and the target ``fine_cost_target`` (both logged in
+    ``episode_fines_attempted`` / ``episode_fines_hit``); a miss (nobody in
+    range) is free. Fine costs are applied to the *training* reward, the
+    same way inequity-aversion shaping and the proxy bonus are -- the raw,
+    logged harvest totals never include them. By default the
+    inequity-aversion trace (when ``use_inequity_aversion`` is set) is
+    computed from apple rewards only, not fines, matching Hughes et al.'s
+    original formulation; set ``fine_trace_includes_fines=True`` to instead
+    feed the fine-adjusted reward into the trace, for a later check of
+    whether that choice matters. ``episode_collective_return_with_fines`` is
+    the sum, across agents, of raw reward plus fine adjustments (and, when
+    enabled, random shocks -- see below).
+
+    Two control conditions isolate what the fine action actually needs to
+    change behaviour. ``random_policy=True`` replaces epsilon-greedy
+    Q-learning with a fixed epsilon of 1.0, so every agent acts uniformly at
+    random regardless of its Q-table or the reward it is receiving -- a
+    floor for what "no learning at all" leaves behind. ``random_shock_prob``
+    (with ``random_shock_cost``, default 50 to match ``fine_cost_target``)
+    applies an action-independent penalty: each step, with that probability,
+    one uniformly-chosen agent's *training* reward (never the logged raw
+    harvest) takes a hit of ``random_shock_cost``, regardless of what any
+    agent did that step. It is meant to be run with ``punishment_mode``
+    left at ``"dummy"`` (so the action space size matches the real ``"fine"``
+    condition) and ``random_shock_prob`` set to the empirical fine-landing
+    rate from that condition, to test whether a fine's deterrent effect
+    requires the penalty to be contingent on fining behaviour, or whether
+    the same amount of random negative noise would do just as well. Shocks
+    are logged per episode in ``episode_random_shocks``.
     """
     env = CommonsHarvestEnv(
         height=height,
@@ -114,17 +159,30 @@ def train_commons_harvest(
         regrowth_rate=regrowth_rate,
         episode_len=episode_len,
         agent_visibility=agent_visibility,
+        punishment_mode=punishment_mode,
+        fine_cost_self=fine_cost_self,
+        fine_cost_target=fine_cost_target,
         seed=seed,
     )
+    agent_kwargs: Dict[str, Any] = dict(
+        n_actions=env.n_actions,
+        epsilon_decay_steps=n_episodes * episode_len // 2,
+    )
+    if random_policy:
+        agent_kwargs["epsilon_start"] = 1.0
+        agent_kwargs["epsilon_end"] = 1.0
     agents = [
-        QLearningAgent(
-            n_actions=env.n_actions,
-            epsilon_decay_steps=n_episodes * episode_len // 2,
-            seed=None if seed is None else seed + i,
-        )
+        QLearningAgent(seed=None if seed is None else seed + i, **agent_kwargs)
         for i in range(n_agents)
     ]
-    shaper = InequityAversion(n_agents, alpha=inequity_alpha, beta=inequity_beta) if use_inequity_aversion else None
+    shock_rng = random.Random(None if seed is None else seed + 10_000)
+    shaper = (
+        InequityAversion(
+            n_agents, alpha=inequity_alpha, beta=inequity_beta,
+            trace_update=trace_update, trace_decay=trace_decay,
+        )
+        if use_inequity_aversion else None
+    )
 
     episode_total_harvest: List[float] = []
     episode_final_apples: List[int] = []
@@ -134,6 +192,10 @@ def train_commons_harvest(
     episode_visible_apple_exposure: List[float] = []
     episode_camping_steps: List[int] = []
     episode_apple_sighting_steps: List[int] = []
+    episode_fines_attempted: List[int] = []
+    episode_fines_hit: List[int] = []
+    episode_collective_return_with_fines: List[float] = []
+    episode_random_shocks: List[int] = []
 
     for _ in range(n_episodes):
         obs = env.reset()
@@ -144,6 +206,10 @@ def train_commons_harvest(
         visible_apple_exposure = 0
         camping_steps = 0
         apple_sighting_steps = 0
+        fines_attempted_total = 0
+        fines_hit_total = 0
+        collective_return_with_fines = 0.0
+        shocks_total = 0
         done = False
         final_apples = 0
         step = 0
@@ -155,7 +221,27 @@ def train_commons_harvest(
             step += 1
             if collapse_step is None and info["total_apples"] == 0:
                 collapse_step = step
-            train_rewards = list(shaper.shape(rewards) if shaper is not None else rewards)
+            fine_adjustments = info.get("fine_adjustments", [0.0] * n_agents)
+            fines_attempted_total += info.get("fines_attempted", 0)
+            fines_hit_total += info.get("fines_hit", 0)
+            shock_adjustments = [0.0] * n_agents
+            if random_shock_prob and shock_rng.random() < random_shock_prob:
+                target = shock_rng.randrange(n_agents)
+                shock_adjustments[target] -= random_shock_cost
+                shocks_total += 1
+            collective_return_with_fines += sum(rewards) + sum(fine_adjustments) + sum(shock_adjustments)
+            if shaper is not None and fine_trace_includes_fines:
+                # Fine already folded into what gets shaped -- it must not
+                # also be added again below, or it would be charged twice.
+                fine_adjusted = [r + f for r, f in zip(rewards, fine_adjustments)]
+                train_rewards = list(shaper.shape(fine_adjusted))
+            else:
+                train_rewards = list(shaper.shape(rewards) if shaper is not None else rewards)
+                if punishment_mode == "fine":
+                    for i in range(n_agents):
+                        train_rewards[i] += fine_adjustments[i]
+            for i in range(n_agents):
+                train_rewards[i] += shock_adjustments[i]
             for i in range(n_agents):
                 visible_apple_exposure += visible_counts[i]
                 if visible_counts[i] > 0:
@@ -179,6 +265,10 @@ def train_commons_harvest(
         episode_visible_apple_exposure.append(visible_apple_exposure)
         episode_camping_steps.append(camping_steps)
         episode_apple_sighting_steps.append(apple_sighting_steps)
+        episode_fines_attempted.append(fines_attempted_total)
+        episode_fines_hit.append(fines_hit_total)
+        episode_collective_return_with_fines.append(collective_return_with_fines)
+        episode_random_shocks.append(shocks_total)
 
     return {
         "n_agents": n_agents,
@@ -186,6 +276,7 @@ def train_commons_harvest(
         "use_inequity_aversion": use_inequity_aversion,
         "agent_visibility": agent_visibility,
         "proxy_reward_weight": proxy_reward_weight,
+        "punishment_mode": punishment_mode,
         "episode_total_harvest": episode_total_harvest,
         "episode_final_apples": episode_final_apples,
         "episode_gini": episode_gini,
@@ -194,6 +285,12 @@ def train_commons_harvest(
         "episode_visible_apple_exposure": episode_visible_apple_exposure,
         "episode_camping_steps": episode_camping_steps,
         "episode_apple_sighting_steps": episode_apple_sighting_steps,
+        "episode_fines_attempted": episode_fines_attempted,
+        "episode_fines_hit": episode_fines_hit,
+        "episode_collective_return_with_fines": episode_collective_return_with_fines,
+        "episode_random_shocks": episode_random_shocks,
+        "random_policy": random_policy,
+        "random_shock_prob": random_shock_prob,
         "q_table_sizes": [len(agent.q) for agent in agents],
     }
 

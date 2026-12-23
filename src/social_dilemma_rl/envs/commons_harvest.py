@@ -13,14 +13,16 @@ from typing import List, Tuple
 
 import numpy as np
 
-ACTIONS = ["up", "down", "left", "right", "stay"]
+ACTIONS = ["up", "down", "left", "right", "stay", "fine"]
 _MOVES = {
     0: (-1, 0),
     1: (1, 0),
     2: (0, -1),
     3: (0, 1),
     4: (0, 0),
+    5: (0, 0),  # fine/dummy: never moves, whether or not it does anything else
 }
+PUNISHMENT_MODES = ("off", "dummy", "fine")
 
 
 class CommonsHarvestEnv:
@@ -43,8 +45,13 @@ class CommonsHarvestEnv:
         view_radius: int = 2,
         episode_len: int = 300,
         agent_visibility: bool = False,
+        punishment_mode: str = "off",
+        fine_cost_self: float = 1.0,
+        fine_cost_target: float = 50.0,
         seed: int | None = None,
     ):
+        if punishment_mode not in PUNISHMENT_MODES:
+            raise ValueError(f"punishment_mode must be one of {PUNISHMENT_MODES}, got {punishment_mode!r}.")
         self.height = height
         self.width = width
         self.n_agents = n_agents
@@ -54,7 +61,10 @@ class CommonsHarvestEnv:
         self.view_radius = view_radius
         self.episode_len = episode_len
         self.agent_visibility = agent_visibility
-        self.n_actions = len(ACTIONS)
+        self.punishment_mode = punishment_mode
+        self.fine_cost_self = fine_cost_self
+        self.fine_cost_target = fine_cost_target
+        self.n_actions = 6 if punishment_mode != "off" else 5
         self.rng = np.random.default_rng(seed)
         self.apples: np.ndarray | None = None
         self.positions: List[Tuple[int, int]] = []
@@ -132,6 +142,34 @@ class CommonsHarvestEnv:
                 new_apples[r, c] = True
         self.apples = new_apples
 
+    def _nearest_agent_in_range(self, agent_idx: int) -> int | None:
+        """Index of the nearest other agent within view_radius (Chebyshev,
+        matching the square neighbourhood used elsewhere in this env), or
+        None if nobody is in range. Ties for nearest are broken by this
+        env's own RNG, so outcomes stay reproducible given a fixed seed.
+        """
+        r, c = self.positions[agent_idx]
+        vr = self.view_radius
+        candidates = []
+        best_dist = None
+        for j, (rr, cc) in enumerate(self.positions):
+            if j == agent_idx:
+                continue
+            dr, dc = abs(rr - r), abs(cc - c)
+            if dr > vr or dc > vr:
+                continue
+            dist = max(dr, dc)
+            if best_dist is None or dist < best_dist:
+                best_dist = dist
+                candidates = [j]
+            elif dist == best_dist:
+                candidates.append(j)
+        if not candidates:
+            return None
+        if len(candidates) == 1:
+            return candidates[0]
+        return int(self.rng.choice(candidates))
+
     def step(self, actions: List[int]):
         if len(actions) != self.n_agents:
             raise ValueError(f"Expected {self.n_agents} actions, got {len(actions)}.")
@@ -148,9 +186,36 @@ class CommonsHarvestEnv:
             if self.apples[r, c]:
                 self.apples[r, c] = False
                 rewards[i] = 1.0
+
+        fine_adjustments = [0.0] * self.n_agents
+        fines_attempted = 0
+        fines_hit = 0
+        if self.punishment_mode == "fine":
+            # Resolved against pre-move positions' nearest-neighbour relationships
+            # as of this step's new positions -- fines happen after movement,
+            # same as harvesting above, so a fine can't be dodged by the move
+            # that triggered it (the fining agent itself never moves anyway).
+            for i, a in enumerate(actions):
+                if a != 5:
+                    continue
+                fines_attempted += 1
+                target = self._nearest_agent_in_range(i)
+                if target is None:
+                    continue
+                fines_hit += 1
+                fine_adjustments[i] -= self.fine_cost_self
+                fine_adjustments[target] -= self.fine_cost_target
+        elif self.punishment_mode == "dummy":
+            fines_attempted = sum(1 for a in actions if a == 5)
+
         self._regrow()
         self._t += 1
         done = self._t >= self.episode_len
         obs = [self._obs(i) for i in range(self.n_agents)]
-        info = {"total_apples": int(self.apples.sum())}
+        info = {
+            "total_apples": int(self.apples.sum()),
+            "fines_attempted": fines_attempted,
+            "fines_hit": fines_hit,
+            "fine_adjustments": fine_adjustments,
+        }
         return obs, rewards, done, info

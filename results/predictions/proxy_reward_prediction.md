@@ -61,4 +61,4 @@ margin -- i.e. the two series decouple instead of moving together.
 - Reported in the README as Result 5 exactly as it comes out, including a
   null result if the proxy and the true objective move together instead of
   decoupling, plus one plain-English sentence stating the finding with its
-  numbers, suitable for pasting into a grad SOP.
+  numbers.

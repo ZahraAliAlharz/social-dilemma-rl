@@ -32,6 +32,26 @@ def test_guilt_only_penalizes_the_agents_who_are_ahead():
     assert shaped == [0.5, 0.5, 0.0]
 
 
+def test_invalid_trace_update_raises():
+    import pytest
+
+    with pytest.raises(ValueError):
+        InequityAversion(n_agents=3, trace_update="exponential")
+
+
+def test_paper_trace_update_matches_hand_computed_eq4():
+    # Hughes et al. (2018) eq. 4: e_t = gamma*lambda*e_{t-1} + r_t. With
+    # trace_decay (standing in for gamma*lambda) = 0.5 and e_0 = 0, agent 0
+    # getting reward 1 then 1 again should give e_1 = 0.5*0 + 1 = 1,
+    # e_2 = 0.5*1 + 1 = 1.5 -- unlike the "ema" update, this never decays
+    # toward the reward, it accumulates it.
+    shaper = InequityAversion(n_agents=2, alpha=0.0, beta=0.0, trace_update="paper", trace_decay=0.5)
+    shaper.shape([1.0, 0.0])
+    assert shaper.traces[0] == 1.0
+    shaper.shape([1.0, 0.0])
+    assert shaper.traces[0] == 1.5
+
+
 def test_zero_alpha_and_beta_leaves_rewards_unshaped():
     shaper = InequityAversion(n_agents=4, alpha=0.0, beta=0.0, smoothing=0.01)
     rewards = [1.0, 0.0, 1.0, 0.0]
